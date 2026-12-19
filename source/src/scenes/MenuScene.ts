@@ -108,7 +108,7 @@ export class MenuScene extends Phaser.Scene {
   private goto(mode: MenuScene['mode'], sel = 0) { this.mode = mode; this.sel = sel; this.draw(); }
   private startRun(stage: number, online: 'host' | 'guest' | null = null) {
     const d = DIFFS[save.difficulty];
-    const mk = () => ({ score: 0, lives: this.secret10 ? 10 : d.lives, nextExtra: 20000,
+    const mk = () => ({ score: 0, lives: this.secret10 ? 10 : d.lives, nextExtra: 25000,
       weapon: '', weaponLv: 1, rapid: false });
     this.registry.set('run', { continues: 3, hyper: 1, coop: this.coop, online,
       players: this.coop ? [mk(), mk()] : [mk()] });
@@ -185,7 +185,7 @@ export class MenuScene extends Phaser.Scene {
       if (save.high > 0) this.txt(W / 2, 166, 'ĐIỂM CAO NHẤT: ' + save.high, 16, '#ffe27a');
       this.drawMenu(this.items(), 196, 40);
       this.txt(W / 2, 492, 'PC: WASD/phím mũi tên di chuyển & ngắm · J bắn · K/Space nhảy · P tạm dừng · F toàn màn hình', 15, '#cfe9f7');
-      this.txt(W / 2, 516, 'Điện thoại: D-pad 8 hướng + BẮN / NHẢY / KHÓA NGẮM · Có mã bí mật 10 mạng ẩn ở màn hình này…', 15, '#cfe9f7');
+      this.txt(W / 2, 516, 'Điện thoại: D-pad chữ thập + A bắn / B nhảy · Có mã bí mật 10 mạng ẩn ở màn hình này…', 15, '#cfe9f7');
     } else if (this.mode === 'online') {
       this.txt(W / 2, 96, '🌐 CHƠI ONLINE 2 NGƯỜI', 38, '#ffd94d');
       this.txt(W / 2, 140, 'Hai người thật, hai máy khác nhau — tạo phòng lấy mã, gửi bạn nhập mã là chơi cùng', 16, '#bfe8ff');
@@ -230,7 +230,11 @@ export class MenuScene extends Phaser.Scene {
         '2P CO-OP: P1 WASD+J/K · P2 phím mũi tên + , bắn / . nhảy · 2 tay cầm cũng được',
         'Nhảy cao: giữ Lên+Nhảy · Nhảy thấp: Xuống+hướng+Nhảy · Nằm: giữ Xuống · Tụt bục: Xuống+Nhảy',
         'Màn 2 & 6 NHÌN TỪ TRÊN XUỐNG: di chuyển/bắn 8 hướng, không nhảy/nằm',
-        'Ở màn trên xuống, nút Nhảy = BOM HYPER xóa sạch địch · Giữ Shift/KHÓA NGẮM để khóa hướng bắn',
+        'Màn trên xuống: nút B = BOM HYPER xóa sạch địch · Giữ Shift để khóa hướng bắn',
+        'Cảm ứng: D-pad chữ thập trái · nút A xanh = BẮN · nút B cam = NHẢY/BOM · ❚❚ trên cùng = tạm dừng',
+        'Luật 1P/2P: cùng màn/boss; 2P địch dày hơn, màn hình chỉ cuộn khi cả hai cùng tiến',
+        'Ai cầm súng S thì máu boss +33% · Mỗi 25.000 điểm +1 mạng · Hạ boss +1 mạng',
+        'Mạng/điểm/súng riêng từng người · Cục bay vũ khí = số người chơi · Continue 3 lượt chung',
         'F giữ 1-2 giây rồi thả = cầu lửa khổng lồ · B khiên bất tử 20 giây · R đạn nhanh hơn',
         'Nhặt trùng vũ khí để CỘNG DỒN lên Lv2 ★: S 3 tia→5 tia · M nhanh hơn',
         'L laser dày mạnh hơn · F cầu lửa to hơn · R bắn nhanh · B khiên · H bom hyper',

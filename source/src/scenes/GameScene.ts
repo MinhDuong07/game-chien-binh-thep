@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { W, H, GY, STAGES, DIFFS, WEAPONS, ESTATS, BOSSES, buildStage, BuiltStage } from '../config/game';
 import { save, persist } from '../config/save';
-import { touch, toast } from '../config/touch';
+import { touch, toast, resetTouch } from '../config/touch';
 import { sfx, startMusic, stopMusic } from '../config/audio';
 import { Player, InputState } from '../entities/Player';
 import { Enemy } from '../entities/Enemy';
@@ -16,7 +16,7 @@ interface RunState { continues: number; hyper: number; coop: boolean;
   online?: 'host' | 'guest' | null; players: PlayerRun[] }
 export function newRun(coop: boolean): RunState {
   const d = DIFFS[save.difficulty];
-  const mk = (): PlayerRun => ({ score: 0, lives: d.lives, nextExtra: 20000,
+  const mk = (): PlayerRun => ({ score: 0, lives: d.lives, nextExtra: 25000,
     weapon: '', weaponLv: 1, rapid: false });
   return { continues: 3, hyper: 1, coop, players: coop ? [mk(), mk()] : [mk()] };
 }
@@ -68,6 +68,8 @@ export class GameScene extends Phaser.Scene {
   private ghostCore: Phaser.GameObjects.Image | null = null;
   private guestState = '';
   private frameNo = 0; private playAt = 0;
+  private deadAt = [0, 0]; private respawnBusy = [false, false];
+  private lastMenuActAt = 0; private overlayMenuY = 0;
   private ambientFx: Phaser.GameObjects.Particles.ParticleEmitter | null = null;
   private barrierDrawn = false; private trapDrawAt = 0;
   private snapBuf: { at: number; s: any }[] = [];
@@ -84,12 +86,13 @@ export class GameScene extends Phaser.Scene {
     if (!this.run || !this.run.players) this.run = newRun(false);
     this.netRole = this.run.online ?? null;
     this.lastSnap = null; this.guestState = ''; this.snapBuf = []; this.lastInputJson = '';
-    this.hudSig = ''; this.aliveCacheAt = -1; this.frameNo = 0; this.playAt = 0; this.ghostBoss = null; this.ghostCore = null;
+    this.hudSig = ''; this.aliveCacheAt = -1; this.frameNo = 0; this.playAt = 0;
+    this.deadAt = [0, 0]; this.respawnBusy = [false, false]; this.lastMenuActAt = 0; this.ghostBoss = null; this.ghostCore = null;
     this.ghostE = []; this.ghostB = []; this.ghostEB = []; this.ghostPk = [];
     this.built = buildStage(this.stage);
     this.topDown = this.built.mode === 'top';
     const theme = this.built.theme;
-    document.getElementById('btnJump')!.textContent = this.topDown ? 'BOM' : 'NHẢY';
+    document.getElementById('btnJump')!.textContent = 'B';
     this.state = 'intro'; this.boss = null; this.bossSpawned = false;
     this.enemies = []; this.sensors = []; this.solids = []; this.oneways = [];
     this.blocks = []; this.waterSprites = []; this.clearAt = 0; this.msg = '';
@@ -268,7 +271,18 @@ export class GameScene extends Phaser.Scene {
     this.keys = kb.addKeys('LEFT,RIGHT,UP,DOWN,A,D,W,S,J,Z,K,X,SPACE,COMMA,PERIOD,SHIFT,SLASH') as
       Record<string, Phaser.Input.Keyboard.Key>;
     kb.on('keydown', (e: KeyboardEvent) => this.onKey(e.code));
-    this.input.on('pointerdown', () => {
+    this.input.on('pointerdown', (ptr: Phaser.Input.Pointer) => {
+      // Dự phòng chạm modal theo tọa độ: nút game-object đôi khi nuốt chạm
+      // khi nhiều ngón vừa thả (pause chập chờn người chơi báo).
+      if (this.overlayMenuY && ['pause', 'gameover', 'victory'].includes(this.state)) {
+        const items = this.menuItems();
+        for (let i = 0; i < items.length; i++)
+          if (Math.abs(ptr.x - W / 2) < 280 &&
+              Math.abs(ptr.y - (this.overlayMenuY + i * 54)) < 27) {
+            this.menuSel = i; this.activateMenu(); return;
+          }
+        return;
+      }
       if (this.netRole === 'guest') { netSend({ t: 'act', a: 'begin' }); return; }
       if (this.state === 'intro' && this.time.now - this.introAt > 1000) this.beginPlay();
     });
@@ -360,7 +374,9 @@ export class GameScene extends Phaser.Scene {
     if (this.ambientFx) { if (qual.low) this.ambientFx.stop(); else this.ambientFx.start(); }
   }
   private shake(ms: number, amt: number) {
-    if (!qual.low) this.shake(ms, amt);
+    // BUG v4.3: hàm này từng tự gọi chính nó -> đệ quy vô hạn, game đơ cứng
+    // ngay khi trúng đạn (video người chơi). Phải gọi camera.shake.
+    if (!qual.low) this.cameras.main.shake(ms, amt);
   }
   private ambient() {
     const conf: Record<number, object> = {
@@ -531,7 +547,7 @@ export class GameScene extends Phaser.Scene {
     pr.score += n;
     if (x !== undefined) this.floater(x, y!, '+' + n, '#ffe27a', 15);
     if (pr.score >= pr.nextExtra) {
-      pr.lives++; pr.nextExtra += 30000;
+      pr.lives++; pr.nextExtra += 25000;
       sfx(this, 'extra'); this.showMsg('THÊM 1 MẠNG!');
     }
     if (pr.score > save.high) save.high = pr.score;
@@ -688,6 +704,11 @@ export class GameScene extends Phaser.Scene {
     this.bossSpawned = true;
     this.boss = new Boss(this, this.stage, this.built.arenaX, save.difficulty,
       this.topDown);
+    // Luật Super C: ai cầm súng S thì máu boss +33% (1P/2P như nhau)
+    if (this.players.some(p => p.weapon === 'S')) {
+      this.boss.max = Math.ceil(this.boss.max * 1.33);
+      this.boss.hp = this.boss.max;
+    }
     const cam = this.cameras.main;
     cam.stopFollow();
     if (this.topDown) {
@@ -730,6 +751,8 @@ export class GameScene extends Phaser.Scene {
   private killBoss(idx = 0) {
     const boss = this.boss!; if (boss.dead) return; boss.dead = true;
     boss.clearTint(); boss.setTint(0x555555); boss.core.setVisible(false);
+    for (const pr of this.run.players) pr.lives++;   // qua boss: +1 mạng
+    this.showMsg('HẠ TRÙM! +1 MẠNG');
     this.addScore(5000, boss.x, boss.y - (this.topDown ? 120 : 300), idx);
     this.shake(520, .012);
     for (let i = 0; i < 7; i++)
@@ -770,7 +793,8 @@ export class GameScene extends Phaser.Scene {
   }
   private killPlayer(p: Player, fell: boolean) {
     if (p.dead) return;
-    p.dead = true; p.weapon = ''; p.weaponLv = 1; p.rapid = false; p.barrierUntil = 0;
+    p.dead = true; this.deadAt[p.idx] = this.time.now;
+    p.weapon = ''; p.weaponLv = 1; p.rapid = false; p.barrierUntil = 0;
     this.explodeAt(p.x, p.y - (this.topDown ? 0 : 28));
     sfx(this, 'boom', .8); sfx(this, 'death');
     p.anims.stop();
@@ -779,7 +803,7 @@ export class GameScene extends Phaser.Scene {
     if (fell) p.setVisible(false);
     if (this.topDown) p.setVelocity(0, 0);
     else p.setVelocity(p.face * -90, fell ? 0 : -330);
-    this.time.delayedCall(1500, () => this.respawnOrGameOver(p));
+    this.time.delayedCall(1200, () => this.respawnOrGameOver(p));
   }
   private findSafeX(x: number) {
     if (this.bossSpawned) return this.built.arenaX + 80;
@@ -790,6 +814,12 @@ export class GameScene extends Phaser.Scene {
     return Math.max(60, best);
   }
   private respawnOrGameOver(old: Player) {
+    if (this.respawnBusy[old.idx] || !old.dead) return;
+    this.respawnBusy[old.idx] = true; this.deadAt[old.idx] = 0;
+    try { this.doRespawnOrGameOver(old); }
+    finally { this.respawnBusy[old.idx] = false; }
+  }
+  private doRespawnOrGameOver(old: Player) {
     const pr = this.run.players[old.idx];
     const partner = this.players.find(p => p !== old && !p.dead);
     if (pr.lives > 0) {
@@ -880,10 +910,18 @@ export class GameScene extends Phaser.Scene {
       this.emitHud(); return;
     }
     if (this.state !== 'play') { this.emitHud(); return; }
+    // Watchdog chống đơ: chết quá 1,8s mà chưa hồi sinh/hết mạng -> ép xử lý
+    for (const p of this.players)
+      if (p.dead && this.deadAt[p.idx] && time - this.deadAt[p.idx] > 1800 &&
+          !(this.run.coop && this.run.players[p.idx].lives <= 0 &&
+            this.players.some(q => q !== p && !q.dead)))
+        this.respawnOrGameOver(p);
     const diff = DIFFS[save.difficulty];
     let alive = 0;
     for (const e of this.enemies) if (e.active && e.type !== 'carrier') alive++;
-    const maxAlive = qual.low ? Math.max(5, diff.maxAlive - 3) : diff.maxAlive;
+    // Luật 2P kiểu Super C: hai khẩu súng -> địch dày hơn ~30%
+    const cap2p = this.run.coop ? Math.ceil(diff.maxAlive * 1.3) : diff.maxAlive;
+    const maxAlive = qual.low ? Math.max(5, cap2p - 3) : cap2p;
     const earlyRamp = time - this.playAt < 10000;
 
     // ---- người chơi (1P/2P) ----
@@ -962,9 +1000,8 @@ export class GameScene extends Phaser.Scene {
     // ---- camera + leash ----
     if (this.topDown) {
       if (!this.bossSpawned) {
-        const midY = this.alivePlayers().reduce((a, p) => a + p.y, 0) /
-          Math.max(1, this.alivePlayers().length);
-        const target = Phaser.Math.Clamp(midY - H * .58, 0, this.built.len - H);
+        const backY = Math.max(...this.alivePlayers().map(p => p.y), 0);
+        const target = Phaser.Math.Clamp(backY - H * .72, 0, this.built.len - H);
         this.camMinY = Math.min(this.camMinY, target);
         cam.scrollY += (this.camMinY - cam.scrollY) * .12;
         cam.scrollX = 0;
@@ -975,9 +1012,10 @@ export class GameScene extends Phaser.Scene {
       }
     } else if (!this.bossSpawned) {
       // LOCK-SCROLL: camera chỉ tiến, không lùi; người chơi bị chặn ở mép trái
-      const midX = this.alivePlayers().reduce((a, p) => a + p.x, 0) /
-        Math.max(1, this.alivePlayers().length);
-      const focus = this.run.coop ? midX : lead.x + lead.face * 72;
+      // 2P: màn hình chỉ cuộn khi CẢ HAI cùng tiến (theo người đi sau),
+      // người đi trước bị chặn ở mép phải như Super C gốc.
+      const backX = Math.min(...this.alivePlayers().map(p => p.x), lead.x);
+      const focus = this.run.coop ? backX + 180 : lead.x + lead.face * 72;
       const target = Phaser.Math.Clamp(focus - W / 2, 0, this.built.len - W);
       this.camMinX = Math.max(this.camMinX, target);
       cam.scrollX += (this.camMinX - cam.scrollX) * .12;
@@ -1032,7 +1070,8 @@ export class GameScene extends Phaser.Scene {
       // lính chạy tràn từ hai mép màn hình liên tục (kiểu Contra)
       if (!this.bossSpawned && time >= this.runnerAt && alive < maxAlive) {
         this.runnerAt = time + (save.difficulty === 0 ? 3600
-          : save.difficulty === 2 ? 1900 : 2600) * (earlyRamp ? 1.9 : 1);
+          : save.difficulty === 2 ? 1900 : 2600) * (earlyRamp ? 1.9 : 1)
+          / (this.run.coop ? 1.3 : 1);
         const fromLeft = Math.random() < .35 && cam.scrollX > 200;
         this.spawnEnemy('runner',
           fromLeft ? cam.scrollX - 40 : cam.scrollX + W + 40,
@@ -1309,7 +1348,7 @@ export class GameScene extends Phaser.Scene {
   // ---------------------------------------------------------- overlay / menu trong game
   private beginPlay() {
     if (this.state !== 'intro') return;
-    this.state = 'play'; this.overlay.removeAll(true);
+    this.state = 'play'; this.overlayMenuY = 0; this.overlay.removeAll(true);
     this.playAt = this.time.now;
     this.runnerAt = this.time.now + 2600;   // 10 giây đầu nhẹ tay
     for (const p of this.players)
@@ -1358,7 +1397,7 @@ export class GameScene extends Phaser.Scene {
           this.run.continues--;
           for (const pr of this.run.players) {
             pr.lives = DIFFS[save.difficulty].lives;
-            pr.score = 0; pr.nextExtra = 20000;
+            pr.score = 0; pr.nextExtra = 25000;
             pr.weapon = ''; pr.weaponLv = 1; pr.rapid = false;
           }
           this.run.hyper = Math.max(this.run.hyper, 1);
@@ -1376,6 +1415,7 @@ export class GameScene extends Phaser.Scene {
       { label: 'VỀ MENU CHÍNH', act: () => this.toMenu() }];
   }
   private drawOverlayMenu(title: string, titleColor: string, sub: string, y0: number) {
+    this.overlayMenuY = y0;
     this.overlay.removeAll(true);
     const dim = this.add.rectangle(0, 0, W, H, 0x030c14, .5).setOrigin(0);
     const t = this.add.text(W / 2, y0 - 92, title, { fontFamily: 'Arial',
@@ -1395,7 +1435,8 @@ export class GameScene extends Phaser.Scene {
         color: sel ? '#3a2200' : '#eaf6ff' }).setOrigin(.5);
       bg.on('pointerover', (ptr: Phaser.Input.Pointer) => { if ((ptr as any).pointerType !== 'mouse' || ptr.wasTouch) return; if (this.menuSel !== i) {
         this.menuSel = i; this.refreshOverlay(); } });
-      bg.on('pointerdown', () => { this.menuSel = i; this.activateMenu(); });
+      const tap = () => { this.menuSel = i; this.activateMenu(); };
+      bg.on('pointerdown', tap); bg.on('pointerup', tap);
       this.overlay.add([bg, label]);
     });
   }
@@ -1405,6 +1446,7 @@ export class GameScene extends Phaser.Scene {
     else if (this.state === 'victory') this.showEnd(true);
   }
   private showEnd(won: boolean) {
+    resetTouch();
     document.body.classList.remove('playing');
     if (!won) {
       this.drawOverlayMenu('HẾT MẠNG!', '#ff5a5a',
@@ -1412,6 +1454,7 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     // ending: trực thăng thoát + credits cuộn
+    this.overlayMenuY = 0;
     this.overlay.removeAll(true);
     const sky = this.add.rectangle(0, 0, W, H, 0x0a2438, 1).setOrigin(0);
     const sun = this.add.circle(790, 110, 52, 0xffd94d, .9);
@@ -1433,7 +1476,7 @@ export class GameScene extends Phaser.Scene {
         (this.run.players[1] ? '   ĐIỂM 2P: ' + this.run.players[1].score : ''),
       'CAO NHẤT: ' + save.high,
       '',
-      '— CHIẾN BINH THÉP v4.3 —',
+      '— CHIẾN BINH THÉP v4.4 —',
       'Thiết kế & lập trình: Phaser 3 + TypeScript',
       'Đồ họa pixel-art gốc · Âm thanh tổng hợp',
       'Cảm ơn bạn đã chơi!',
@@ -1448,6 +1491,8 @@ export class GameScene extends Phaser.Scene {
     });
   }
   private activateMenu() {
+    if (this.time.now - this.lastMenuActAt < 220) return;  // chống kích hoạt đôi down+up
+    this.lastMenuActAt = this.time.now;
     if (this.netRole === 'guest') { netSend({ t: 'act', a: 'enter', sel: this.menuSel }); return; }
     const it = this.menuItems()[this.menuSel];
     if (it) { sfx(this, 'hit', .5); it.act(); }
@@ -1455,13 +1500,14 @@ export class GameScene extends Phaser.Scene {
   private pauseGame() {
     if (this.state !== 'play') return;
     this.state = 'pause'; this.menuSel = 0;
+    resetTouch();   // thả mọi ngón đang giữ joystick/nút -> nút menu nhận chạm sạch
     sfx(this, 'hit', .8);
     this.physics.world.pause();
     document.body.classList.remove('playing');
     this.refreshOverlay();
   }
   private resumeGame() {
-    this.state = 'play';
+    this.state = 'play'; this.overlayMenuY = 0;
     this.physics.world.resume();
     document.body.classList.add('playing');
     this.overlay.removeAll(true);

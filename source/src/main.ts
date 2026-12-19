@@ -26,13 +26,16 @@ const game = new Phaser.Game({
     autoRound: true },
   physics: { default: 'arcade',
     arcade: { gravity: { x: 0, y: 2400 }, debug: false } },
-  input: { gamepad: true },
+  input: { gamepad: true, activePointers: 6 },
   fps: { target: 60, min: 20, smoothStep: true },
   scene: [BootScene, MenuScene, GameScene, UIScene],
 });
 
-document.getElementById('btnPause')?.addEventListener('click', () =>
-  window.dispatchEvent(new Event('cbt-pause')));
+// pointerdown (không phải click): click bị nuốt khi đang giữ ngón khác trên điện thoại
+document.getElementById('btnPause')?.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  window.dispatchEvent(new Event('cbt-pause'));
+});
 document.getElementById('btnFull')?.addEventListener('click', () => {
   if (isIOS && !document.fullscreenEnabled) {
     // iPhone Safari không cho fullscreen phần tử: hướng dẫn thêm vào màn hình chính
