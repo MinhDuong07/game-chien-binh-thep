@@ -1,11 +1,23 @@
-# CHIẾN BINH THÉP
+# CHIẾN BINH THÉP v2.0 — Phaser Engine
 
-Game bắn súng đi cảnh phong cách kinh điển: 5 màn (rừng nhiệt đới, căn cứ thép,
-thác nước, vùng tuyết, hang ổ ngoài hành tinh), mỗi màn một trùm cuối với điểm yếu
-phát sáng. Ngắm bắn 8 hướng, nằm bắn, vũ khí M/S/L/F/R/B, 3 độ khó.
+Game bắn súng đi cảnh (run-and-gun) 5 màn, 5 boss, chạy PC / Android / iOS / máy tính bảng.
+Tên, hình vẽ và nhạc gốc 100% (sinh bằng `tools/gen_assets.py`), không dùng tài nguyên của hãng nào.
 
-Chơi ngay: https://minhduong07.github.io/game-chien-binh-thep/
+## Công nghệ
+- **Phaser 3.90** (engine game 2D chuyên dụng) + **TypeScript** + **Vite**
+- Arcade Physics, sprite animation, tileSprite parallax, particles, camera follow
+- PWA: cài như ứng dụng, chơi offline, cập nhật network-first
 
-Một codebase HTML5 Canvas + JavaScript, đóng gói PWA: chạy trên PC, laptop,
-Android, iOS, máy tính bảng; cài thành ứng dụng và chơi offline được.
-Hình vẽ và âm thanh gốc 100% bằng code.
+## Chạy / build
+```bash
+npm install
+npm run dev      # chơi thử khi phát triển
+npm run build    # xuất dist/ để đưa lên hosting
+python3 tools/gen_assets.py   # sinh lại toàn bộ assets
+```
+
+## Cấu trúc
+- `src/scenes/` Boot (tải assets) · Menu · Game · UI (HUD)
+- `src/entities/` Player · Enemy · Boss
+- `src/config/` cân bằng game, save, cảm ứng, âm thanh
+- `tools/gen_assets.py` sinh sprite sheet, boss, tileset, background, âm thanh
