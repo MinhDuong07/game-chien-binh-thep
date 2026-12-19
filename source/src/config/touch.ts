@@ -38,9 +38,11 @@ export function layoutControls() {
     if (size) { el.style.width = size + 'px'; el.style.height = size + 'px'; }
   };
   const dpad = 122 * ts, btn = 54 * ts;
-  place('dpad', 14 + dpad / 2, h - 12 - dpad / 2, dpad);
-  place('btnShoot', w - 82 * ts, h - 42 * ts, btn);   // A xanh dưới-trái
-  place('btnJump', w - 40 * ts, h - 98 * ts, btn);    // B cam trên-phải
+  // lùi cụm nút vào trong 32-36px khỏi mép máy: sát mép rất khó bấm trúng
+  // (ngón tay che/ấn trượt ở viền màn hình — người chơi báo)
+  place('dpad', 34 + dpad / 2, h - 28 - dpad / 2, dpad);
+  place('btnShoot', w - 34 - btn - 16 * ts, h - 34 - btn / 2, btn);  // A xanh dưới
+  place('btnJump', w - 34 - btn / 2, h - 34 - btn - 22 * ts, btn);   // B cam trên
   const pause = document.getElementById('btnPause');
   if (pause) { pause.style.left = (ox + w / 2) + 'px';
     pause.style.top = (oy + 6) + 'px'; }

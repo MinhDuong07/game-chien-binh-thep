@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { W, H, VERSION } from './config/game';
 import { applyTouchSize } from './config/save';
 import { bindTouch, toast, layoutControls } from './config/touch';
+import { bindInstall, doInstall, installState } from './config/install';
 import { net } from './config/net';
 import { qual, isIOS } from './config/quality';
 import { BootScene } from './scenes/BootScene';
@@ -11,6 +12,7 @@ import { UIScene } from './scenes/UIScene';
 
 applyTouchSize();
 bindTouch(() => { /* mở khóa âm thanh qua Phaser khi chạm đầu tiên */ });
+bindInstall();
 
 const game = new Phaser.Game({
   type: Phaser.AUTO,
@@ -92,6 +94,6 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   game, version: VERSION,
   scene: () => game.scene.getScene('Game') as GameScene,
   menu: () => game.scene.getScene('Menu'),
-  toast, net, layoutControls, toggleFullscreen,
+  toast, net, layoutControls, toggleFullscreen, doInstall, installState,
   quality: () => ({ low: qual.low, fps: qual.fps }),
 };

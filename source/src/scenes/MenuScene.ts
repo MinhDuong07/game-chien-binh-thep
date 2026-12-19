@@ -19,7 +19,7 @@ export class MenuScene extends Phaser.Scene {
 
   create(data: { mode?: MenuScene['mode'] }) {
     this.mode = data.mode ?? 'title'; this.sel = 0;
-    document.body.classList.remove('playing');
+    document.body.classList.remove('playing', 'inplay', 'ingame');
     this.far = this.add.tileSprite(0, 0, W, H, 'bg0_far').setOrigin(0).setDepth(-3);
     this.mid = this.add.tileSprite(0, 0, W, H, 'bg0_mid').setOrigin(0).setDepth(-2)
       .setVisible(!qual.low);
@@ -64,7 +64,9 @@ export class MenuScene extends Phaser.Scene {
         { label: 'ĐỘ KHÓ: ' + DIFFS[save.difficulty].name.toUpperCase(), act: () => {
           save.difficulty = (save.difficulty + 1) % 3; persist(); this.draw(); } },
         { label: 'HƯỚNG DẪN', act: () => this.goto('help') },
-        { label: 'CÀI ĐẶT', act: () => this.goto('settings') }];
+        { label: 'CÀI ĐẶT', act: () => this.goto('settings') },
+        { label: '⬇ TẢI GAME / CÀI VỀ MÁY', act: () =>
+          window.dispatchEvent(new Event('cbt-install')) }];
       case 'online': return [
         { label: '🏠 TẠO PHÒNG (LẤY MÃ MỜI BẠN)', act: () => this.doHost() },
         { label: '🔑 VÀO PHÒNG (NHẬP MÃ)', act: () => { this.joinCode = ''; this.netMsg = ''; this.goto('join'); } },
@@ -183,7 +185,7 @@ export class MenuScene extends Phaser.Scene {
       this.txt(W / 2, 138, '8 MÀN · CUỘN NGANG + NHÌN TỪ TRÊN XUỐNG · ONLINE 2 NGƯỜI', 18, '#bfe8ff');
       this.txt(W - 196, 26, VERSION, 15, '#ffe27a');
       if (save.high > 0) this.txt(W / 2, 166, 'ĐIỂM CAO NHẤT: ' + save.high, 16, '#ffe27a');
-      this.drawMenu(this.items(), 196, 40);
+      this.drawMenu(this.items(), 192, 37);
       this.txt(W / 2, 492, 'PC: WASD/phím mũi tên di chuyển & ngắm · J bắn · K/Space nhảy · P tạm dừng · F toàn màn hình', 15, '#cfe9f7');
       this.txt(W / 2, 516, 'Điện thoại: D-pad chữ thập + A bắn / B nhảy · Có mã bí mật 10 mạng ẩn ở màn hình này…', 15, '#cfe9f7');
     } else if (this.mode === 'online') {

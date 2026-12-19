@@ -34,6 +34,10 @@ export class BootScene extends Phaser.Scene {
       this.load.image('bg' + i + '_far', A + 'bg' + i + '_far.jpg');
       this.load.image('bg' + i + '_mid', A + 'bg' + i + '_mid.png');
     }
+    for (const L of ['R', 'M', 'S', 'L', 'F', 'B', 'H']) {
+      this.load.image('pickup_' + L, A + 'pickup_' + L + '.png');
+      this.load.image('carrier_' + L, A + 'carrier_' + L + '.png');
+    }
     for (const n of ['shoot', 'shoot_m', 'shoot_s', 'shoot_l', 'shoot_f', 'eshoot',
       'hit', 'boom', 'boom_big', 'jump', 'pickup', 'extra', 'death', 'alarm', 'hurt',
       'music', 'music2'])

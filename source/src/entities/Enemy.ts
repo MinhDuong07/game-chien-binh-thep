@@ -20,10 +20,10 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
     const tdTex: Record<string, string> = { runner: 'td_runner',
       shooter: 'td_shooter', sniper: 'td_shooter', turret: 'td_turret',
       tank: 'td_tank', hopper: 'td_hopper', spitter: 'td_spitter',
-      drone: 'drone', carrier: 'carrier' };
+      drone: 'drone', carrier: letter ? 'carrier_' + letter : 'carrier' };
     const tex = topDown ? (tdTex[type] ?? 'td_runner')
       : type === 'turret' ? 'turret' : type === 'drone' ? 'drone'
-      : type === 'carrier' ? 'carrier' : type;
+      : type === 'carrier' ? (letter ? 'carrier_' + letter : 'carrier') : type;
     super(scene, x, y, tex, topDown ? 2 : 0);
     this.type = type; this.letter = letter ?? null; this.topDown = topDown;
     this.hp = ESTATS[type].hp + (hard && ESTATS[type].hp > 1 ? 1 : 0);
