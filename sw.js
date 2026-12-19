@@ -1,5 +1,5 @@
-/* Chiến Binh Thép v4.7 — network-first: mở lại là có bản mới, mất mạng vẫn chơi được */
-const CACHE = 'chien-binh-thep-v47';
+/* Chiến Binh Thép v4.8 — network-first: mở lại là có bản mới, mất mạng vẫn chơi được */
+const CACHE = 'chien-binh-thep-v48';
 self.addEventListener('install', e => { self.skipWaiting(); });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(keys => Promise.all(

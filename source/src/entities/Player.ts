@@ -14,6 +14,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   externalGround = false; lastJumpVel = 0; chargeStart = 0; prevShoot = false;
   barrierUntil = 0; invulnUntil = 0; dead = false; hp = 1;
   checkpointX = 90; muzzleUntil = 0;
+  /** điểm đất an toàn gần nhất (có mặt đỡ thật) để hồi sinh không rơi vực */
+  safeX = 90; safeY = 470;
   arm: Phaser.GameObjects.Image;
   muzzle: Phaser.GameObjects.Image;
   jumpAt = 0; private coyoteUntil = 0; private jumpBufUntil = 0; private prevJump = false;

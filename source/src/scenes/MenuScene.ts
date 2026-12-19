@@ -216,7 +216,7 @@ export class MenuScene extends Phaser.Scene {
         'Nhảy cao: giữ Lên+Nhảy · Nhảy thấp: Xuống+hướng+Nhảy · Nằm: giữ Xuống · Tụt bục: Xuống+Nhảy',
         'Màn 2 & 6 NHÌN TỪ TRÊN XUỐNG: di chuyển/bắn 8 hướng, không nhảy/nằm',
         'Màn trên xuống: nút B = BOM HYPER xóa sạch địch · Giữ Shift để khóa hướng bắn',
-        'Cảm ứng: D-pad chữ thập trái · nút A xanh = BẮN · nút B cam = NHẢY/BOM · ❚❚ trên cùng = tạm dừng',
+        'Cảm ứng: Cần tròn 360° trái · nút A xanh = BẮN · nút B cam = NHẢY/BOM · ❚❚ trên cùng = tạm dừng',
         'Luật 1P/2P: cùng màn/boss; 2P địch dày hơn, màn hình chỉ cuộn khi cả hai cùng tiến',
         'Ai cầm súng S thì máu boss +33% · Mỗi 25.000 điểm +1 mạng · Hạ boss +1 mạng',
         'Mạng/điểm/súng riêng từng người · Cục bay vũ khí = số người chơi · Continue 3 lượt chung',

@@ -1,5 +1,5 @@
-/** Cảm ứng kiểu máy 4 nút: D-pad chữ thập 8 hướng (trượt chéo được)
- *  + nút A (bắn) / B (nhảy, màn trên xuống = bom). Đa điểm chạm. */
+/** Cảm ứng: joystick VÒNG TRÒN 360° (núm theo ngón, chia 8 hướng ngắm,
+ *  kéo xuống nằm, xuống+B tụt sàn) + nút A bắn / B nhảy-bom. Đa điểm chạm. */
 export const touch = { x: 0, y: 0, rawX: 0, rawY: 0, shoot: false, jump: false, lock: false, used: false };
 
 /** Thả mọi trạng thái cảm ứng (khi mở modal/pause): ngón đang giữ joystick
@@ -37,12 +37,15 @@ export function layoutControls() {
     el.style.right = 'auto'; el.style.bottom = 'auto';
     if (size) { el.style.width = size + 'px'; el.style.height = size + 'px'; }
   };
-  const dpad = 122 * ts, btn = 54 * ts;
-  // lùi cụm nút vào trong 32-36px khỏi mép máy: sát mép rất khó bấm trúng
-  // (ngón tay che/ấn trượt ở viền màn hình — người chơi báo)
-  place('dpad', 34 + dpad / 2, h - 28 - dpad / 2, dpad);
-  place('btnShoot', w - 34 - btn - 16 * ts, h - 34 - btn / 2, btn);  // A xanh dưới
-  place('btnJump', w - 34 - btn / 2, h - 34 - btn - 22 * ts, btn);   // B cam trên
+  const dpad = 128 * ts, btn = 54 * ts;
+  // safe-area thật (tai thỏ iPhone, thanh bên Samsung) + lùi cụm nút vào
+  // trong ~48px khỏi mép máy: sát mép rất khó bấm trúng (người chơi báo)
+  const cs = getComputedStyle(document.documentElement);
+  const inset = (v: string) => parseFloat(cs.getPropertyValue(v)) || 0;
+  const sal = inset('--sal'), sar = inset('--sar'), sab = inset('--sab');
+  place('dpad', sal + 48 + dpad / 2, h - sab - 40 - dpad / 2, dpad);
+  place('btnShoot', w - sar - 48 - btn - 16 * ts, h - sab - 44 - btn / 2, btn); // A xanh dưới
+  place('btnJump', w - sar - 48 - btn / 2, h - sab - 44 - btn - 22 * ts, btn);  // B cam trên
   const pause = document.getElementById('btnPause');
   if (pause) { pause.style.left = (ox + w / 2) + 'px';
     pause.style.top = (oy + 6) + 'px'; }
@@ -72,8 +75,8 @@ export function bindTouch(onFirstTouch: () => void) {
     touch.rawX = dx; touch.rawY = dy;
     // núm trượt theo ngón quanh tâm 360° như cần analog ảnh tham chiếu
     const knob = dpad.querySelector('.knob') as HTMLElement | null;
-    if (knob) { knob.style.left = (50 + dx * 34) + '%';
-      knob.style.top = (50 + dy * 34) + '%'; }
+    if (knob) { knob.style.left = (50 + dx * 30) + '%';
+      knob.style.top = (50 + dy * 30) + '%'; }
     if (m < .18) { touch.x = 0; touch.y = 0; dpad.dataset.dir = ''; return; }
     // chia 8 cung 45°: trượt ngón quanh tâm là đổi hướng/chéo mượt
     const sector = Math.round(Math.atan2(dy, dx) / (Math.PI / 4));

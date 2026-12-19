@@ -19,43 +19,37 @@
     -webkit-user-select:none;user-select:none;touch-action:none;overscroll-behavior:none}
   #game{position:fixed;inset:0}
   #game canvas{display:block;margin:0 auto;image-rendering:pixelated;image-rendering:crisp-edges}
+  :root{--sal:env(safe-area-inset-left,0px);--sar:env(safe-area-inset-right,0px);
+    --sat:env(safe-area-inset-top,0px);--sab:env(safe-area-inset-bottom,0px)}
   .touchUI{display:none!important}
-  body.touch.playing .touchUI{display:block!important}
-  body.touch.playing .tbtn{display:flex!important}
+  /* nút cảm ứng CHỈ hiện khi đang trong trận (không ở intro/gameover/pause) */
+  body.touch.inplay .touchUI{display:block!important}
+  body.touch.inplay .tbtn{display:flex!important}
   #rotateHint{display:none;position:fixed;left:50%;top:6px;transform:translateX(-50%);
     color:#ffe9a8;font-size:15px;font-weight:700;white-space:nowrap;z-index:9;
     text-shadow:0 1px 3px #000}
   @media (orientation:portrait) and (pointer:coarse){#rotateHint{display:block}}
-  /* D-pad chữ thập kiểu máy 4 nút (ảnh tham chiếu người chơi gửi) */
-  #dpad{position:fixed;left:calc(34px + env(safe-area-inset-left));
-    bottom:calc(28px + env(safe-area-inset-bottom));
-    width:calc(122px*var(--ts,1));height:calc(122px*var(--ts,1));
-    touch-action:none;z-index:5;opacity:.88}
-  #dpad .arm{position:absolute;background:rgba(235,240,245,.30);
-    border:2px solid rgba(255,255,255,.55);pointer-events:none}
-  #dpad .arm.v{left:50%;top:0;width:34%;height:100%;transform:translateX(-50%);
-    border-radius:12px}
-  #dpad .arm.h{top:50%;left:0;height:34%;width:100%;transform:translateY(-50%);
-    border-radius:12px}
-  #dpad .hub{position:absolute;left:50%;top:50%;width:30%;height:30%;
-    transform:translate(-50%,-50%);border-radius:50%;
-    background:rgba(40,48,56,.55);border:2px solid rgba(255,255,255,.5);
-    pointer-events:none}
-  #dpad .arr{position:absolute;color:rgba(20,28,36,.75);font-weight:900;
-    font-size:calc(15px*var(--ts,1));line-height:1;pointer-events:none;
-    transform:translate(-50%,-50%)}
-  #dpad[data-dir="u"] .arm.v,#dpad[data-dir="d"] .arm.v,
-  #dpad[data-dir="ul"] .arm,#dpad[data-dir="ur"] .arm,
-  #dpad[data-dir="dl"] .arm,#dpad[data-dir="dr"] .arm{
-    background:rgba(255,217,77,.55)}
-  #dpad[data-dir="l"] .arm.h,#dpad[data-dir="r"] .arm.h{
-    background:rgba(255,217,77,.55)}
-  #dpad .ring{position:absolute;inset:-13%;border-radius:50%;pointer-events:none;
-    border:2px solid rgba(160,225,255,.35);box-shadow:0 0 14px rgba(120,210,255,.35) inset}
-  #dpad .knob{position:absolute;left:50%;top:50%;width:26%;height:26%;border-radius:50%;
+  /* Joystick VÒNG TRÒN 360° (người chơi yêu cầu, không phải dấu cộng):
+     vành tròn + núm trượt theo ngón quanh tâm, lùi vào trong khỏi mép máy */
+  #dpad{position:fixed;left:calc(48px + env(safe-area-inset-left));
+    bottom:calc(40px + env(safe-area-inset-bottom));
+    width:calc(128px*var(--ts,1));height:calc(128px*var(--ts,1));
+    touch-action:none;z-index:5;opacity:.92;border-radius:50%;
+    background:radial-gradient(circle,rgba(20,30,40,.18) 0 52%,rgba(160,225,255,.14) 72%,rgba(160,225,255,.30) 100%);
+    border:2.5px solid rgba(190,235,255,.65);
+    box-shadow:0 0 16px rgba(120,210,255,.35),inset 0 0 18px rgba(120,210,255,.28)}
+  #dpad .ring{position:absolute;inset:13%;border-radius:50%;pointer-events:none;
+    border:1.5px dashed rgba(255,255,255,.35)}
+  #dpad .arr{position:absolute;color:rgba(255,255,255,.8);font-weight:900;
+    font-size:calc(13px*var(--ts,1));line-height:1;pointer-events:none;
+    transform:translate(-50%,-50%);text-shadow:0 1px 2px rgba(0,0,0,.6)}
+  #dpad:not([data-dir=""]){border-color:rgba(255,217,77,.9);
+    box-shadow:0 0 20px rgba(255,217,77,.45),inset 0 0 18px rgba(255,217,77,.30)}
+  #dpad .knob{position:absolute;left:50%;top:50%;width:38%;height:38%;border-radius:50%;
     transform:translate(-50%,-50%);pointer-events:none;
-    background:radial-gradient(circle at 38% 34%,rgba(255,255,255,.75),rgba(70,85,98,.55));
-    border:2px solid rgba(255,255,255,.55)}
+    background:radial-gradient(circle at 38% 32%,rgba(255,255,255,.92),rgba(120,140,155,.72) 62%,rgba(55,70,82,.78));
+    border:2.5px solid rgba(255,255,255,.75);
+    box-shadow:0 3px 8px rgba(0,0,0,.45)}
   .tbtn{position:fixed;border-radius:50%;border:3px solid rgba(255,255,255,.65);
     color:#fff;font-weight:900;display:flex;align-items:center;justify-content:center;
     touch-action:none;z-index:5;box-shadow:0 0 0 5px rgba(140,220,255,.18)}
@@ -113,10 +107,10 @@
 </head>
 <body>
 <div id="game"></div>
-<div id="dpad" class="touchUI" data-dir="">
-  <div class="ring"></div><div class="arm v"></div><div class="arm h"></div><div class="hub"></div><div class="knob"></div>
-  <span class="arr" style="left:50%;top:14%">▲</span><span class="arr" style="left:50%;top:86%">▼</span>
-  <span class="arr" style="left:14%;top:50%">◀</span><span class="arr" style="left:86%;top:50%">▶</span>
+<div id="dpad" class="touchUI" data-dir="" title="Cần di chuyển 360°">
+  <div class="ring"></div><div class="knob"></div>
+  <span class="arr" style="left:50%;top:9%">▲</span><span class="arr" style="left:50%;top:91%">▼</span>
+  <span class="arr" style="left:9%;top:50%">◀</span><span class="arr" style="left:91%;top:50%">▶</span>
 </div>
 <div id="btnShoot" class="tbtn touchUI" title="A · Bắn">A</div>
 <div id="btnJump" class="tbtn touchUI" title="B · Nhảy / Bom">B</div>

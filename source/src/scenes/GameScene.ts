@@ -235,6 +235,7 @@ export class GameScene extends Phaser.Scene {
         : new Player(this, 90 + i * 70, GY, i, false);
       p.weapon = pr.weapon; p.weaponLv = pr.weaponLv; p.rapid = pr.rapid;
       p.hp = DIFFS[save.difficulty].hp;
+      p.safeX = p.x; p.safeY = this.topDown ? p.y : GY;
       this.setupPlayer(p);
       return p;
     });
@@ -529,7 +530,18 @@ export class GameScene extends Phaser.Scene {
         bot.y > 545;   // sắp rơi vực/nước: bắt kịp cạnh người chơi, không chết oan
     if (farBehind && !this.bossSpawned) {
       if (this.topDown) { bot.x = human.x + 90; bot.y = human.y + 60; }
-      else { bot.x = Math.max(this.viewLeft() + 60, human.x - 80); bot.y = human.y - 40; }
+      else {
+        // bắt kịp chỉ đáp xuống mặt đỡ thật (màn leo dọc: cạnh người chơi
+        // có thể là vực — đáp bừa là bot rơi lặp như lỗi hồi sinh)
+        const cand = [human.x - 80, human.x + 80, human.safeX, human.x];
+        let placed = false;
+        for (const cx of cand) {
+          const top = this.supportTop(cx, human.y - 10, 90);
+          if (top !== null) { bot.x = cx; bot.y = top; placed = true; break; }
+        }
+        if (!placed) { bot.x = human.safeX; bot.y = human.safeY; }
+        bot.safeX = bot.x; bot.safeY = bot.y;
+      }
       bot.body!.reset(bot.x, bot.y);
       bot.invulnUntil = Math.max(bot.invulnUntil, now + 1200);
     }
@@ -1016,16 +1028,87 @@ export class GameScene extends Phaser.Scene {
     else p.setVelocity(p.face * -90, fell ? 0 : -330);
     this.time.delayedCall(1200, () => this.respawnOrGameOver(p));
   }
-  private findSafeX(x: number) {
-    if (this.bossSpawned) return this.built.arenaX + 80;
-    const grounds = this.built.platforms.filter(p => p.ground || p.kind === 'ledge');
-    for (const s of grounds) if (x >= s.x + 30 && x <= s.x + s.w - 50) return x;
-    let best = 90;
-    for (const s of grounds) if (s.x < x) best = Math.min(s.x + s.w - 70, x);
-    return Math.max(60, best);
+  /** Mặt đỡ thật dưới (x, fromY): trả cao độ mặt trên gần nhất trong
+   *  [fromY-24, fromY+maxDrop], null nếu dưới là vực/nước. Bỏ thùng phá được. */
+  private supportTop(x: number, fromY: number, maxDrop = 220): number | null {
+    let best: number | null = null;
+    for (const pl of this.built.platforms) {
+      if (pl.block || pl.w < 56) continue;
+      if (x < pl.x + 16 || x > pl.x + pl.w - 16) continue;
+      if (pl.y < fromY - 24 || pl.y > fromY + maxDrop) continue;
+      if (pl.y >= GY - 2 && this.built.waters.some(wz =>
+          x > wz.x + 6 && x < wz.x + wz.w - 6)) continue;
+      if (best === null || pl.y < best) best = pl.y;
+    }
+    for (const sl of this.built.slopes) {
+      if (x < sl.x + 10 || x > sl.x + sl.w - 10) continue;
+      const t = Phaser.Math.Clamp((x - sl.x) / sl.w, 0, 1);
+      const surf = sl.y - sl.h * (sl.dir > 0 ? t : 1 - t);
+      if (surf >= fromY - 24 && surf <= fromY + maxDrop &&
+          (best === null || surf < best)) best = surf;
+    }
+    return best;
+  }
+  /** Ghi điểm đất an toàn khi đang đứng trên mặt đỡ thật (kể cả bục leo dọc) */
+  private updateSafeGround(p: Player) {
+    if (this.topDown || p.dead) return;
+    const grounded = p.body!.blocked.down || p.body!.touching.down || p.externalGround;
+    if (!grounded || Math.abs(p.body!.velocity.y) > 60) return;
+    const top = this.supportTop(p.x, p.y - 6, 30);
+    if (top !== null && Math.abs(top - p.y) <= 26) { p.safeX = p.x; p.safeY = top; }
+  }
+  /** Điểm hồi sinh LUÔN có mặt đỡ: cạnh đồng đội (nếu đỡ được) ->
+   *  đất an toàn gần nhất của chính mình -> bục/đất gần checkpoint nhất.
+   *  Trước đây thả ở GY-190 cạnh đồng đội: màn 4 leo dọc không có đất
+   *  bên dưới nên rơi vực lặp lại, trừ sạch mạng (video người chơi). */
+  private respawnPoint(old: Player, partner?: Player): { x: number; y: number } {
+    if (this.bossSpawned) return { x: this.built.arenaX + 90, y: GY };
+    const tries: { x: number; y: number }[] = [];
+    if (partner && !partner.dead) {
+      tries.push({ x: partner.x - 56, y: partner.y }, { x: partner.x + 56, y: partner.y },
+        { x: partner.x, y: partner.y });
+    }
+    tries.push({ x: old.safeX, y: old.safeY });
+    for (const t of tries) {
+      const top = this.supportTop(t.x, t.y - 10, 60);
+      if (top !== null) return { x: t.x, y: top };
+    }
+    // quét mọi bục/đất: gần checkpoint + trong/gần khung hình nhất, đủ rộng đứng
+    const anchorX = Math.max(old.checkpointX, this.viewLeft() + 90);
+    let best: { x: number; y: number } | null = null, bd = 1e18;
+    for (const pl of this.built.platforms) {
+      if (pl.block || pl.w < 90) continue;
+      const x = Phaser.Math.Clamp(anchorX, pl.x + 34, pl.x + pl.w - 34);
+      if (this.supportTop(x, pl.y - 10, 30) === null) continue;
+      const d = Math.abs(x - anchorX) + Math.abs(pl.y - old.safeY) * .6;
+      if (d < bd) { bd = d; best = { x, y: pl.y }; }
+    }
+    return best ?? { x: 90, y: GY };
+  }
+  /** Camera nhảy theo điểm hồi sinh (kể cả cuộn XUỐNG ở màn leo dọc):
+   *  không để nhân vật hồi sinh ngoài khung hình, không điều khiển được. */
+  private snapCameraTo(x: number, y: number) {
+    const cam = this.cameras.main;
+    if (this.topDown) {
+      this.camMinY = Phaser.Math.Clamp(y - H * .72, 0, this.built.len - H);
+      cam.scrollY = this.camMinY; cam.scrollX = 0; return;
+    }
+    if (!this.bossSpawned) {
+      const minScroll = (this.viewW() - W) / 2;
+      this.camMinX = Phaser.Math.Clamp(x + 60 - W / 2, minScroll,
+        this.built.len - W + minScroll);
+      cam.scrollX = this.camMinX;
+    }
+    if (this.stage === 3) {
+      this.camMinY = Phaser.Math.Clamp(y - H * .55, -560, 0);
+      cam.scrollY = this.camMinY;
+    }
   }
   private respawnOrGameOver(old: Player) {
-    if (this.respawnBusy[old.idx] || !old.dead) return;
+    // timer 1,2s + watchdog 1,8s cùng gọi: lần hai old đã bị thay bằng
+    // nhân vật mới — không chặn là trừ thêm 1 mạng và hồi sinh dịch chỗ
+    if (this.respawnBusy[old.idx] || !old.dead ||
+        this.players[old.idx] !== old) return;
     this.respawnBusy[old.idx] = true; this.deadAt[old.idx] = 0;
     try { this.doRespawnOrGameOver(old); }
     finally { this.respawnBusy[old.idx] = false; }
@@ -1041,17 +1124,22 @@ export class GameScene extends Phaser.Scene {
         sy = partner ? partner.y : Math.min(this.built.len - 170,
           this.cameras.main.scrollY + 420);
       } else {
-        sx = partner ? partner.x - 50
-          : this.findSafeX(Math.max(old.checkpointX, this.viewLeft() + 80));
-        sy = GY - 190;
+        const pt = this.respawnPoint(old, partner);
+        sx = pt.x; sy = pt.y;   // chân đặt đúng mặt đỡ, không thả rơi tự do
       }
       const checkpoint = old.checkpointX;
+      const safeX = sx, safeY = sy;
       const idx = old.idx;
       old.destroyAll();
       const p = new Player(this, sx, sy, idx, this.topDown);
       p.hp = DIFFS[save.difficulty].hp;
-      p.invulnUntil = this.time.now + 2900;
+      p.invulnUntil = this.time.now + 3000;
       p.checkpointX = checkpoint;
+      p.safeX = safeX; p.safeY = safeY;
+      p.setVelocity(0, 0);
+      this.plStuck[idx] = { x: sx, y: sy, at: 0 };
+      // camera theo người hồi sinh nếu là người chơi thật / cả hai cùng chết
+      if (!this.run.bot || idx === 0 || !partner) this.snapCameraTo(sx, sy);
       this.players[idx] = p;
       if (idx === 0) this.player = p;
       this.setupPlayer(p);
@@ -1246,7 +1334,11 @@ export class GameScene extends Phaser.Scene {
         }
         p.x = Phaser.Math.Clamp(p.x,
           this.bossSpawned ? this.built.arenaX + 14 : 14, this.built.len - 24);
-        if (p.y > H + 90) this.killPlayer(p, true);
+        this.updateSafeGround(p);
+        // rơi khỏi khung hình là chết (màn leo dọc camera đã cuộn lên:
+        // rơi xuống đất cũ dưới khung hình sẽ kẹt không thấy nhân vật)
+        const fallLimit = Math.min(H + 90, this.viewTop() + this.viewH() + 70);
+        if (p.y > fallLimit) this.killPlayer(p, true);
         if (!p.dead && p.y > 522 && this.built.waters.some(wz =>
             p.x > wz.x && p.x < wz.x + wz.w)) {
           this.burst(p.x, 508, 0x7fd0f2, 26);
@@ -1788,7 +1880,7 @@ export class GameScene extends Phaser.Scene {
         (this.run.players[1] ? '   ĐIỂM 2P: ' + this.run.players[1].score : ''),
       'CAO NHẤT: ' + save.high,
       '',
-      '— CHIẾN BINH THÉP v4.7 —',
+      '— CHIẾN BINH THÉP v4.8 —',
       'Thiết kế & lập trình: Phaser 3 + TypeScript',
       'Đồ họa pixel-art gốc · Âm thanh tổng hợp',
       'Cảm ơn bạn đã chơi!',
