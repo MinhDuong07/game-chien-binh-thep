@@ -8,7 +8,7 @@ interface Item { label: string; act: () => void; disabled?: boolean }
 
 export class MenuScene extends Phaser.Scene {
   private mode: 'title' | 'levels' | 'help' | 'settings' | 'online' | 'host' | 'join' = 'title';
-  roomCode = ''; joinCode = ''; netMsg = '';
+  roomCode = ''; joinCode = ''; netMsg = ''; netErr = false; private guestIn = false;
   private sel = 0; coop = false; secret10 = false; private codeBuf: string[] = [];
   private ui!: Phaser.GameObjects.Container;
   private far!: Phaser.GameObjects.TileSprite;
@@ -65,12 +65,13 @@ export class MenuScene extends Phaser.Scene {
         { label: '🔑 VÀO PHÒNG (NHẬP MÃ)', act: () => { this.joinCode = ''; this.netMsg = ''; this.goto('join'); } },
         { label: '← QUAY LẠI', act: () => this.goto('title', 2) }];
       case 'host': return [
+        ...(this.netErr ? [{ label: '↻ THỬ LẠI TẠO PHÒNG', act: () => this.doHost() }] : []),
         { label: '📋 SAO CHÉP LINK MỜI', act: () => {
           navigator.clipboard?.writeText(roomLink(this.roomCode)).catch(() => {});
           this.netMsg = 'Đã sao chép link mời! Gửi cho bạn bè.'; this.draw(); } },
         { label: '✕ HỦY PHÒNG', act: () => { closeNet(); this.goto('online'); } }];
       case 'join': return [
-        { label: '▶ VÀO PHÒNG', act: () => this.doJoin() },
+        { label: this.netErr ? '↻ THỬ LẠI VÀO PHÒNG' : '▶ VÀO PHÒNG', act: () => this.doJoin() },
         { label: '⌫ XÓA MÃ', act: () => { this.joinCode = ''; this.draw(); } },
         { label: '← QUAY LẠI', act: () => { closeNet(); this.goto('online'); } }];
       case 'levels': {
@@ -106,27 +107,42 @@ export class MenuScene extends Phaser.Scene {
     this.scene.start('Game', { stage });
   }
   private doHost() {
-    this.roomCode = makeCode(); this.netMsg = 'Đang tạo phòng…';
+    this.roomCode = makeCode(); this.netErr = false; this.guestIn = false;
+    this.netMsg = 'Đang tạo phòng…';
     this.goto('host');
+    const begin = () => {
+      if (this.guestIn) return; this.guestIn = true;
+      netSend({ t: 'start', diff: save.difficulty, secret: this.secret10 });
+      this.coop = true; this.startRun(0, 'host');
+    };
+    net.onMessage = (m: any) => { if (m && m.t === 'hello') begin(); };
+    net.onStatus = (s2) => { this.netMsg = s2; if (this.mode === 'host') this.draw(); };
     hostRoom(this.roomCode,
       () => { this.netMsg = 'Phòng đã sẵn sàng. Chờ bạn vào…'; if (this.mode === 'host') this.draw(); },
-      () => { netSend({ t: 'start', diff: save.difficulty, secret: this.secret10 });
-        this.coop = true; this.startRun(0, 'host'); },
-      (e) => { this.netMsg = '⚠ ' + e; if (this.mode === 'host') this.draw(); });
+      () => { this.netMsg = 'Bạn đã vào! Đang bắt đầu…';
+        if (this.mode === 'host') this.draw();
+        this.time.delayedCall(2500, begin); },  // dự phòng nếu mất hello
+      (e) => { this.netErr = true; this.netMsg = '⚠ ' + e; if (this.mode === 'host') this.draw(); },
+      (c) => { this.roomCode = c; this.netMsg = 'Mã trùng, đã đổi mã mới. Chờ bạn vào…';
+        if (this.mode === 'host') this.draw(); });
   }
   private doJoin() {
     if (this.joinCode.length < 4) { this.netMsg = 'Nhập mã phòng 6 ký tự trước đã'; this.draw(); return; }
-    this.netMsg = 'Đang kết nối tới phòng ' + this.joinCode + '…'; this.draw();
+    this.netErr = false;
+    net.onMessage = (m: any) => {   // gắn trước khi nối, không mất lệnh start
+      if (m && m.t === 'start' && this.mode === 'join') {
+        save.difficulty = m.diff ?? save.difficulty;
+        this.secret10 = !!m.secret; this.coop = true;
+        this.startRun(0, 'guest');
+      }
+    };
     joinRoom(this.joinCode,
-      () => { this.netMsg = 'Đã vào phòng! Chờ chủ phòng bắt đầu…'; this.draw();
-        net.onMessage = (m: any) => {
-          if (m && m.t === 'start') {
-            save.difficulty = m.diff ?? save.difficulty;
-            this.secret10 = !!m.secret; this.coop = true;
-            this.startRun(0, 'guest');
-          }
-        }; },
-      (e) => { this.netMsg = '⚠ ' + e; if (this.mode === 'join') this.draw(); });
+      () => { this.netMsg = 'Đã vào phòng! Chờ chủ phòng bắt đầu…';
+        if (this.mode === 'join') this.draw(); },
+      (e) => { this.netErr = true; this.netMsg = '⚠ ' + e;
+        if (this.mode === 'join') this.draw(); },
+      (step) => { this.netMsg = step; if (this.mode === 'join') this.draw(); });
+    this.draw();
   }
   private txt(x: number, y: number, s: string, size: number, color = '#ffffff',
               bold = true) {
@@ -145,7 +161,7 @@ export class MenuScene extends Phaser.Scene {
         fontFamily: '"Segoe UI",Arial,sans-serif', fontSize: size + 'px', fontStyle: 'bold',
         color: it.disabled ? '#7d8a99' : sel ? '#3a2200' : '#eaf6ff' }).setOrigin(.5);
       bg.setInteractive({ useHandCursor: true });
-      bg.on('pointerover', () => { if (this.sel !== i) { this.sel = i; this.draw(); } });
+      bg.on('pointerover', (ptr: Phaser.Input.Pointer) => { if ((ptr as any).pointerType !== 'mouse' || ptr.wasTouch) return; if (this.sel !== i) { this.sel = i; this.draw(); } });
       bg.on('pointerdown', () => { this.sel = i; this.activate(); });
       this.ui.add([bg, label]);
     });
@@ -171,14 +187,14 @@ export class MenuScene extends Phaser.Scene {
       this.txt(W / 2, 140, 'MÃ PHÒNG', 18, '#bfe8ff');
       this.txt(W / 2, 196, this.roomCode.split('').join(' '), 64, '#ffe27a');
       this.txt(W / 2, 248, 'Gửi mã này (hoặc link mời) cho bạn. Bạn vào là game tự bắt đầu!', 16, '#eaf6ff');
-      this.txt(W / 2, 282, this.netMsg, 16, '#8cdcff');
+      this.txt(W / 2, 282, this.netMsg, 15, '#8cdcff').setWordWrapWidth(860);
       this.drawMenu(this.items(), 350, 56, 19);
     } else if (this.mode === 'join') {
       this.txt(W / 2, 64, '🔑 VÀO PHÒNG', 36, '#ffd94d');
       this.txt(W / 2, 112, 'Nhập mã phòng bạn bè gửi (gõ phím hoặc bấm bàn phím dưới)', 16, '#bfe8ff');
       const shown = (this.joinCode + '______').slice(0, 6).split('').join(' ');
       this.txt(W / 2, 158, shown, 52, '#ffe27a');
-      this.txt(W / 2, 196, this.netMsg, 15, '#8cdcff');
+      this.txt(W / 2, 200, this.netMsg, 14, '#8cdcff').setWordWrapWidth(880);
       const keys = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
       keys.split('').forEach((ch, i) => {
         const x = W / 2 - 5 * 52 + (i % 11) * 52, y = 238 + Math.floor(i / 11) * 46;

@@ -56,12 +56,12 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   }
   shoulder(): { x: number; y: number } {
     if (this.topDown) return { x: this.x, y: this.y };
-    return this.prone ? { x: this.x + this.face * 20, y: this.y - 18 }
-                      : { x: this.x + this.face * 9, y: this.y - 61 };
+    return this.prone ? { x: this.x + this.face * 20, y: this.y - 16 }
+                      : { x: this.x + this.face * 9, y: this.y - 50 };
   }
   muzzlePos(inp: InputState): { x: number; y: number; ang: number } {
     const s = this.shoulder(), ang = this.aimAngle(inp);
-    const d = this.topDown ? 34 : 74;
+    const d = this.topDown ? 34 : 64;
     return { x: s.x + Math.cos(ang) * d, y: s.y + Math.sin(ang) * d, ang };
   }
 
@@ -129,9 +129,12 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     if (!this.prone) {
       if (!onGround) {   // lộn vòng somersault như Contra gốc
         this.anims.stop(); this.setFrame(9);
-        this.setOrigin(.5, .5);
+        if (this.originY !== .68) { this.setOrigin(.5, .68);
+          (this.body as Phaser.Physics.Arcade.Body).setOffset(22, 1); }
         this.rotation = this.face * ((time - this.jumpAt) / 1000) * Math.PI * 2.6;
-      } else if (this.rotation !== 0) { this.rotation = 0; this.setOrigin(.5, 1); }
+      } else if (this.rotation !== 0 || this.originY !== 1) {
+        this.rotation = 0; this.setOrigin(.5, 1);
+        (this.body as Phaser.Physics.Arcade.Body).setOffset(22, 24); }
       else if (Math.abs(body.velocity.x) > 24) {
         if (!this.anims.isPlaying || this.anims.currentAnim?.key !== (this.idx ? 'player2-run' : 'player-run'))
           this.play(this.idx ? 'player2-run' : 'player-run');
@@ -147,7 +150,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
 
     // tay + súng xoay theo hướng ngắm
     const s = this.shoulder(), ang = this.aimAngle(inp);
-    this.arm.setPosition(s.x, s.y).setRotation(ang).setFlipY(this.face < 0);
+    this.arm.setVisible(!this.topDown && !this.dead && onGround)
+      .setPosition(s.x, s.y).setRotation(ang).setFlipY(this.face < 0);
     const showMuzzle = time < this.muzzleUntil;
     this.muzzle.setVisible(showMuzzle);
     if (showMuzzle) {

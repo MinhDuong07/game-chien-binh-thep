@@ -435,7 +435,7 @@ export class GameScene extends Phaser.Scene {
       const spd = w.speed * (p.rapid ? 1.35 : 1);   // R: đạn bay nhanh hơn
       b.setVelocity(Math.cos(ang) * spd, Math.sin(ang) * spd);
       const bs = p.weapon === 'F' ? (lv2 ? 34 : 22) : p.weapon === 'L' && lv2 ? 22 : 12;
-      b.body!.setSize(bs, p.weapon === 'F' ? bs : 10);
+      b.body!.setSize(Math.max(bs,16), p.weapon === 'F' ? bs : 14);
     };
     if (p.weapon === 'S') {
       const n = lv2 ? 2 : 1;   // Lv1 3 tia -> Lv2 5 tia (cộng dồn kiểu Super Contra)
@@ -1043,6 +1043,33 @@ export class GameScene extends Phaser.Scene {
         if (Math.floor(time / 50) !== Math.floor((time - delta) / 50))
           this.burst(b.x, b.y, 0xff8a3d, 1);
       }
+      // quét đoạn đạn bay (chống xuyên mục tiêu khi fps thấp / đạn nhanh)
+      const px = (b.getData('px') as number) ?? b.x;
+      const py = (b.getData('py') as number) ?? b.y;
+      const line = new Phaser.Geom.Line(px, py, b.x, b.y);
+      const segHit = (r: Phaser.Geom.Rectangle) =>
+        Phaser.Geom.Intersects.LineToRectangle(line, r) || r.contains(b.x, b.y);
+      let consumed = false;
+      for (const e of [...this.enemies]) {
+        if (!b.active) { consumed = true; break; }
+        if (!e.active || !e.body) continue;
+        const eb = e.body as Phaser.Physics.Arcade.Body;
+        if (segHit(new Phaser.Geom.Rectangle(eb.x - 4, eb.y - 4, eb.width + 8, eb.height + 8))) {
+          this.bulletEnemy(b, e);
+          if (!b.active) { consumed = true; break; }
+        }
+      }
+      if (!consumed && b.active && this.boss && !this.boss.dead && this.boss.body) {
+        const bb = this.boss.body as Phaser.Physics.Arcade.Body;
+        if (segHit(new Phaser.Geom.Rectangle(bb.x, bb.y, bb.width, bb.height)))
+          this.bulletBoss(b);
+      }
+      if (b.active) for (const sn of this.sensors) {
+        if (segHit(new Phaser.Geom.Rectangle(sn.img.x - 26, sn.img.y - 36, 52, 72))) {
+          this.bulletSensor(b, sn.img); break;
+        }
+      }
+      b.setData({ px: b.x, py: b.y });
       return true;
     });
 
@@ -1056,11 +1083,16 @@ export class GameScene extends Phaser.Scene {
             ? new Phaser.Geom.Rectangle(p.x - 11, p.y - 11, 22, 22)
             : new Phaser.Geom.Rectangle(p.x - 6, p.y - (p.prone ? 16 : 44),
                 12, p.prone ? 14 : 42);
-          if (hb.contains(b.x, b.y)) { b.destroy(); this.hurtPlayer(p, b.x); return true; }
+          const epx = (b.getData('px') as number) ?? b.x;
+          const epy = (b.getData('py') as number) ?? b.y;
+          if (hb.contains(b.x, b.y) || Phaser.Geom.Intersects.LineToRectangle(
+              new Phaser.Geom.Line(epx, epy, b.x, b.y), hb)) {
+            b.destroy(); this.hurtPlayer(p, b.x); return true; }
         }
         const out = this.topDown
           ? b.y < cam.scrollY - 100 || b.y > cam.scrollY + H + 100 || b.x < -60 || b.x > W + 60
           : b.x < cam.scrollX - 100 || b.x > cam.scrollX + W + 150 || b.y > H + 60;
+        b.setData({ px: b.x, py: b.y });
         if (out) b.destroy();
         return true;
       });
@@ -1255,7 +1287,7 @@ export class GameScene extends Phaser.Scene {
       const label = this.add.text(W / 2, y, it.label, { fontFamily: 'Arial',
         fontSize: '21px', fontStyle: 'bold',
         color: sel ? '#3a2200' : '#eaf6ff' }).setOrigin(.5);
-      bg.on('pointerover', () => { if (this.menuSel !== i) {
+      bg.on('pointerover', (ptr: Phaser.Input.Pointer) => { if ((ptr as any).pointerType !== 'mouse' || ptr.wasTouch) return; if (this.menuSel !== i) {
         this.menuSel = i; this.refreshOverlay(); } });
       bg.on('pointerdown', () => { this.menuSel = i; this.activateMenu(); });
       this.overlay.add([bg, label]);
@@ -1295,7 +1327,7 @@ export class GameScene extends Phaser.Scene {
         (this.run.players[1] ? '   ĐIỂM 2P: ' + this.run.players[1].score : ''),
       'CAO NHẤT: ' + save.high,
       '',
-      '— CHIẾN BINH THÉP v4.0 —',
+      '— CHIẾN BINH THÉP v4.1 —',
       'Thiết kế & lập trình: Phaser 3 + TypeScript',
       'Đồ họa pixel-art gốc · Âm thanh tổng hợp',
       'Cảm ơn bạn đã chơi!',
@@ -1463,12 +1495,12 @@ export class GameScene extends Phaser.Scene {
       else if (sp.prone) {
         p.setTexture(i ? 'player2_prone' : 'player_prone'); p.rotation = 0;
         p.setOrigin(.5, 1);
-        p.arm.setVisible(true).setPosition(p.x + sp.face * 20, p.y - 18)
+        p.arm.setVisible(!sp.dead).setPosition(p.x + sp.face * 20, p.y - 16)
           .setRotation(sp.face > 0 ? 0 : Math.PI).setFlipY(sp.face < 0);
       } else {
         p.setTexture(i ? 'player2' : 'player', sp.frame);
-        p.rotation = sp.rot; p.setOrigin(.5, sp.rot ? .5 : 1);
-        p.arm.setVisible(!sp.rot).setPosition(p.x + sp.face * 9, p.y - 61)
+        p.rotation = sp.rot; p.setOrigin(.5, sp.rot ? .68 : 1);
+        p.arm.setVisible(!sp.rot && !sp.dead).setPosition(p.x + sp.face * 9, p.y - 50)
           .setRotation(sp.face > 0 ? 0 : Math.PI).setFlipY(sp.face < 0);
       }
       p.muzzle.setVisible(false);

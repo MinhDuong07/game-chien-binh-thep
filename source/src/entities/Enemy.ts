@@ -42,14 +42,14 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
     const b = this.body as Phaser.Physics.Arcade.Body;
     switch (type) {
       case 'runner': case 'shooter': case 'sniper':
-        b.setSize(20, 48).setOffset(22, 24); break;
-      case 'turret': b.setSize(44, 52).setOffset(14, 12); b.setAllowGravity(false); break;
-      case 'drone': b.setSize(40, 30).setOffset(12, 14); b.setAllowGravity(false);
+        b.setSize(24, 64).setOffset(20, 8); break;
+      case 'turret': b.setSize(48, 60).setOffset(12, 4); b.setAllowGravity(false); break;
+      case 'drone': b.setSize(48, 40).setOffset(8, 8); b.setAllowGravity(false);
         this.baseY = Math.min(y - 140, 250); this.y = this.baseY; break;
-      case 'carrier': b.setSize(56, 30).setOffset(14, 12); b.setAllowGravity(false);
+      case 'carrier': b.setSize(72, 44).setOffset(6, 2); b.setAllowGravity(false);
         this.y = 118; b.setVelocityX(-138); break;
-      case 'hopper': b.setSize(36, 40).setOffset(10, 14); break;
-      case 'spitter': b.setSize(42, 58).setOffset(11, 16); break;
+      case 'hopper': b.setSize(44, 52).setOffset(6, 4); break;
+      case 'spitter': b.setSize(50, 70).setOffset(7, 6); break;
     }
     if (type === 'shooter' || type === 'spitter' || type === 'sniper')
       b.setImmovable(true);
@@ -60,7 +60,7 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
     this.fireAt = scene.time.now + 900 + Math.random() * 900;
     if (type === 'sniper') this.laser = scene.add.graphics().setDepth(17);
     if (['runner','shooter','sniper'].includes(type))
-      this.arm = scene.add.image(x, y - 47, 'arm').setOrigin(.1, .5).setDepth(19);
+      this.arm = scene.add.image(x, y - 50, 'arm').setOrigin(.1, .5).setDepth(19);
   }
 
   private aimed(ctx: EnemyCtx) {
@@ -85,7 +85,7 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
       const ang = this.type === 'sniper' && this.aiState === 1 ? this.aimAng
         : this.type === 'runner' ? (dir > 0 ? .22 : Math.PI - .22)
         : this.aimed(ctx);
-      this.arm.setPosition(this.x + dir * 7, this.y - 47)
+      this.arm.setPosition(this.x + dir * 7, this.y - 50)
         .setRotation(ang).setFlipY(dir < 0);
     }
     switch (this.type) {
