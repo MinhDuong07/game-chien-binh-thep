@@ -3,6 +3,7 @@ import { W, H, GY, STAGES, DIFFS, VERSION } from '../config/game';
 import { save, persist, applyTouchSize } from '../config/save';
 import { sfx, startMusic } from '../config/audio';
 import { net, makeCode, hostRoom, joinRoom, netSend, closeNet, roomLink } from '../config/net';
+import { qual } from '../config/quality';
 
 interface Item { label: string; act: () => void; disabled?: boolean }
 
@@ -20,7 +21,8 @@ export class MenuScene extends Phaser.Scene {
     this.mode = data.mode ?? 'title'; this.sel = 0;
     document.body.classList.remove('playing');
     this.far = this.add.tileSprite(0, 0, W, H, 'bg0_far').setOrigin(0).setDepth(-3);
-    this.mid = this.add.tileSprite(0, 0, W, H, 'bg0_mid').setOrigin(0).setDepth(-2);
+    this.mid = this.add.tileSprite(0, 0, W, H, 'bg0_mid').setOrigin(0).setDepth(-2)
+      .setVisible(!qual.low);
     const ground = this.add.tileSprite(0, GY, W, H - GY, 'ground0').setOrigin(0).setDepth(-1);
     ground.tilePositionY = 0;
     // lính minh họa hai bên
@@ -43,9 +45,12 @@ export class MenuScene extends Phaser.Scene {
     this.input.keyboard?.on('keydown', (e: KeyboardEvent) => this.onKey(e.code));
     this.input.once('pointerdown', () => { if (save.settings.music) startMusic(this, 0); });
   }
-  update(_t: number, delta: number) {
-    this.far.tilePositionX += delta * .012;
-    this.mid.tilePositionX += delta * .03;
+  update(t: number, delta: number) {
+    qual.update(delta, t);
+    if (!qual.low) {   // nền cuộn 2 lớp chỉ ở chất lượng cao
+      this.far.tilePositionX += delta * .012;
+      this.mid.tilePositionX += delta * .03;
+    }
   }
   private items(): Item[] {
     const s = save.settings;
@@ -93,6 +98,10 @@ export class MenuScene extends Phaser.Scene {
           s.touchSize = (s.touchSize + 1) % 3; persist(); applyTouchSize(); this.draw(); } },
         { label: 'ĐỘ KHÓ: ' + DIFFS[save.difficulty].name.toUpperCase(), act: () => {
           save.difficulty = (save.difficulty + 1) % 3; persist(); this.draw(); } },
+        { label: 'CHẤT LƯỢNG: ' + qual.label(), act: () => {
+          s.quality = (s.quality + 1) % 3; persist(); qual.refresh(); this.draw(); } },
+        { label: 'HIỆN FPS: ' + (s.showFps ? 'BẬT' : 'TẮT'), act: () => {
+          s.showFps = !s.showFps; persist(); this.draw(); } },
         { label: '← QUAY LẠI', act: () => this.goto('title', 4) }];
     }
   }
@@ -234,7 +243,7 @@ export class MenuScene extends Phaser.Scene {
       this.drawMenu(this.items(), 492, 46, 20);
     } else {
       this.txt(W / 2, 96, 'CÀI ĐẶT', 38, '#ffd94d');
-      this.drawMenu(this.items(), 180, 52);
+      this.drawMenu(this.items(), 168, 46, 20);
       this.txt(W / 2, 458, DIFFS[save.difficulty].desc, 16, '#9fd4f2');
     }
   }
@@ -292,7 +301,7 @@ export class MenuScene extends Phaser.Scene {
     else if (code === 'Escape' && this.mode !== 'title') this.goto('title');
     else if (['ArrowLeft', 'ArrowRight', 'KeyA', 'KeyD'].includes(code)) {
       const it = items[this.sel];
-      if (it && /ĐỘ KHÓ|ÂM THANH|NHẠC|NÚT|NGƯỜI CHƠI/.test(it.label)) this.activate();
+      if (it && /ĐỘ KHÓ|ÂM THANH|NHẠC|NÚT|NGƯỜI CHƠI|CHẤT LƯỢNG|FPS/.test(it.label)) this.activate();
     }
   }
 }

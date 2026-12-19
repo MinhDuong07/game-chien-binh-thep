@@ -1,5 +1,5 @@
 export const W = 960, H = 540, GY = 470;
-export const VERSION = 'v4.2 · Phaser Engine';
+export const VERSION = 'v4.3 · Phaser Engine';
 
 export interface Diff { name: string; hp: number; lives: number; enemyFire: number;
   enemySpeed: number; maxAlive: number; desc: string }

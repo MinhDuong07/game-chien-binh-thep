@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { W, STAGES } from '../config/game';
 import { save } from '../config/save';
+import { qual } from '../config/quality';
 
 export interface HudPlayer { score: number; lives: number; hp: number;
   weapon: string; weaponLv: number; rapid: boolean }
@@ -24,11 +25,15 @@ export class UIScene extends Phaser.Scene {
   private bossLag = 1;
   private lifeIcons: Phaser.GameObjects.Image[] = [];
   private lifeIcons2: Phaser.GameObjects.Image[] = [];
+  private fpsT!: Phaser.GameObjects.Text;
+  private txtCache = new Map<string, string>();
+  private bossFrac = -1; private livesCache = '';
 
   constructor() { super('UI'); }
 
   create() {
     this.lifeIcons = []; this.lifeIcons2 = []; this.bossLag = 1;
+    this.txtCache.clear(); this.bossFrac = -1; this.livesCache = '';
     const st = (size: number, color = '#ffffff') => ({
       fontFamily: '"Segoe UI",Arial,sans-serif', fontSize: size + 'px',
       color, fontStyle: 'bold' });
@@ -50,39 +55,59 @@ export class UIScene extends Phaser.Scene {
       .setShadow(2, 2, 'rgba(0,0,0,.6)', 0, true, true);
     this.msgT = this.add.text(W / 2, 118, '', st(26, '#ffe27a')).setOrigin(.5)
       .setShadow(2, 2, 'rgba(0,0,0,.6)', 0, true, true);
+    this.fpsT = this.add.text(W / 2, 16, '', st(14, '#8cdc96')).setOrigin(.5)
+      .setShadow(1, 1, 'rgba(0,0,0,.7)', 0, true, true);
     this.game.events.on('hud', this.onHud, this);
     this.events.once('shutdown', () => this.game.events.off('hud', this.onHud, this));
+  }
+  /** chỉ setText khi nội dung đổi — setText mỗi frame là nguyên nhân lag
+   *  lớn trên điện thoại (vẽ lại texture chữ 60 lần/giây) */
+  private setCached(key: string, t: Phaser.GameObjects.Text, v: string) {
+    if (this.txtCache.get(key) !== v) { this.txtCache.set(key, v); t.setText(v); }
   }
   private onHud(d: HudData) {
     const p1 = d.players[0], p2 = d.players[1];
     const wlabel = (pl: HudPlayer) => pl.weapon
       ? pl.weapon + (pl.weaponLv > 1 ? '★' : '') + (pl.rapid ? 'R' : '')
       : pl.rapid ? 'R' : 'THƯỜNG';
-    this.scoreT.setText('1P' + (wlabel(p1) !== 'THƯỜNG' ? ' · ' + wlabel(p1) : ''));
-
-    this.hpT.setText(d.showHp ? '♥'.repeat(Math.max(0, p1.hp)) : '');
-    this.lifeIcons.forEach((ic, i) => ic.setVisible(i < Math.min(p1.lives, 10)));
-    this.lifeIcons2.forEach((ic, i) => ic.setVisible(!!p2 && i < Math.min(p2.lives, 10)));
-    
-    
-this.p2T.setText(p2 ? '2P' + (wlabel(p2) !== 'THƯỜNG' ? ' · ' + wlabel(p2) : '') : '');
-    
-    this.hyperT.setText(d.hyper > 0 ? '💣×' + d.hyper : '');
-    this.msgT.setText(d.msg);
-    const g = this.bossGfx; g.clear();
-    if (d.bossMax > 0 && d.bossHp > 0) {
-      const frac = Math.max(0, d.bossHp / d.bossMax);
+    this.setCached('s1', this.scoreT,
+      '1P' + (wlabel(p1) !== 'THƯỜNG' ? ' · ' + wlabel(p1) : ''));
+    this.setCached('hp', this.hpT, d.showHp ? '♥'.repeat(Math.max(0, p1.hp)) : '');
+    const livesKey = p1.lives + '/' + (p2 ? p2.lives : -1);
+    if (livesKey !== this.livesCache) {
+      this.livesCache = livesKey;
+      this.lifeIcons.forEach((ic, i) => ic.setVisible(i < Math.min(p1.lives, 10)));
+      this.lifeIcons2.forEach((ic, i) =>
+        ic.setVisible(!!p2 && i < Math.min(p2.lives, 10)));
+    }
+    this.setCached('s2', this.p2T,
+      p2 ? '2P' + (wlabel(p2) !== 'THƯỜNG' ? ' · ' + wlabel(p2) : '') : '');
+    this.setCached('hyper', this.hyperT, d.hyper > 0 ? '💣×' + d.hyper : '');
+    this.setCached('msg', this.msgT, d.msg);
+    this.setCached('fps', this.fpsT,
+      save.settings.showFps ? qual.fps + ' FPS' + (qual.low ? ' · THẤP' : '') : '');
+    const frac = d.bossMax > 0 && d.bossHp > 0
+      ? Math.max(0, d.bossHp / d.bossMax) : -1;
+    if (frac >= 0) {
       if (this.bossLag < frac) this.bossLag = frac;
       this.bossLag += (frac - this.bossLag) * .07;
-      const bw = 520, bx = (W - bw) / 2;
-      g.fillStyle(0x000000, .65); g.fillRect(bx - 2, 40, bw + 4, 15);
-      g.fillStyle(0xffcf7a, 1); g.fillRect(bx, 46, bw * this.bossLag, 13);
-      g.fillStyle(0xff3b4e, 1); g.fillRect(bx, 46, bw * frac, 13);
-      g.fillStyle(0xff8a96, 1); g.fillRect(bx, 46, bw * frac, 5);
-      g.fillStyle(0x000000, .4);
-      for (let k = 1; k < 10; k++) g.fillRect(bx + bw * k / 10, 46, 2, 13);
-      this.bossT.setText(STAGES[d.stage].boss + '  ' +
-        Math.max(0, Math.ceil(d.bossHp)) + '/' + d.bossMax);
-    } else { this.bossLag = 1; this.bossT.setText(''); }
+      if (Math.abs(frac - this.bossFrac) > .001 ||
+          Math.abs(this.bossLag - frac) > .004) {
+        this.bossFrac = frac;
+        const g = this.bossGfx; g.clear();
+        const bw = 520, bx = (W - bw) / 2;
+        g.fillStyle(0x000000, .65); g.fillRect(bx - 2, 40, bw + 4, 15);
+        g.fillStyle(0xffcf7a, 1); g.fillRect(bx, 46, bw * this.bossLag, 13);
+        g.fillStyle(0xff3b4e, 1); g.fillRect(bx, 46, bw * frac, 13);
+        g.fillStyle(0xff8a96, 1); g.fillRect(bx, 46, bw * frac, 5);
+        g.fillStyle(0x000000, .4);
+        for (let k = 1; k < 10; k++) g.fillRect(bx + bw * k / 10, 46, 2, 13);
+        this.setCached('boss', this.bossT, STAGES[d.stage].boss + '  ' +
+          Math.max(0, Math.ceil(d.bossHp)) + '/' + d.bossMax);
+      }
+    } else if (this.bossFrac !== -1) {
+      this.bossFrac = -1; this.bossLag = 1;
+      this.bossGfx.clear(); this.setCached('boss', this.bossT, '');
+    }
   }
 }

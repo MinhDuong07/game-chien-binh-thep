@@ -69,6 +69,9 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   setProne(v: boolean) {
     if (v === this.prone) return;
     this.prone = v;
+    // giữ nguyên scale 1.3 ở mọi tư thế (tween đáp đất từng kéo scale về ~1
+    // làm nhân vật nằm trông nhỏ/bẹp — lỗi người chơi chụp được)
+    this.setScale(1.3);
     if (v) { this.setTexture(this.idx ? 'player2_prone' : 'player_prone'); (this.body as Phaser.Physics.Arcade.Body).setSize(46, 18).setOffset(17, 26); }
     else { this.setTexture(this.idx ? 'player2' : 'player', 0); (this.body as Phaser.Physics.Arcade.Body).setSize(20, 48).setOffset(22, 24); }
   }
@@ -80,7 +83,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     if (inp.jump && !this.prevJump) this.jumpBufUntil = time + 115;
     if (!this.wasGround && onGround && this.prevVy > 320) {
       this.onLand(this.x, this.y);
-      this.scene.tweens.add({ targets: this, scaleY: .9, scaleX: 1.08, duration: 70,
+      this.scene.tweens.add({ targets: this, scaleY: 1.17, scaleX: 1.4, duration: 70,
         yoyo: true, ease: 'Quad.easeOut' });
     }
     this.wasGround = onGround; this.prevVy = body.velocity.y;
@@ -119,7 +122,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
         : inp.down && (inp.left || inp.right) ? JUMP_VEL * .62 : JUMP_VEL;
       this.lastJumpVel = jv; this.jumpAt = time;
       this.setVelocityY(jv); this.onJump();
-      this.scene.tweens.add({ targets: this, scaleY: 1.07, scaleX: .94, duration: 80,
+      this.scene.tweens.add({ targets: this, scaleY: 1.39, scaleX: 1.22, duration: 80,
         yoyo: true, ease: 'Quad.easeOut' });
     }
     if (!inp.jump && this.prevJump && body.velocity.y < -280 && !this.jumpCut) {

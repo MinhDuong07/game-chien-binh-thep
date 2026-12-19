@@ -3,6 +3,7 @@ import { W, H, VERSION } from './config/game';
 import { applyTouchSize } from './config/save';
 import { bindTouch, toast } from './config/touch';
 import { net } from './config/net';
+import { qual, isIOS } from './config/quality';
 import { BootScene } from './scenes/BootScene';
 import { MenuScene } from './scenes/MenuScene';
 import { GameScene } from './scenes/GameScene';
@@ -17,17 +18,27 @@ const game = new Phaser.Game({
   width: W, height: H,
   backgroundColor: '#060d14',
   pixelArt: true,
-  scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
+  // canvas cố định 960x540 (không nhân devicePixelRatio) -> điện thoại
+  // retina không phải vẽ gấp 4-9 lần điểm ảnh; CSS phóng to, pixel-art vẫn nét
+  render: { antialias: false, roundPixels: true,
+    powerPreference: 'high-performance', batchSize: 4096 },
+  scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH,
+    autoRound: true },
   physics: { default: 'arcade',
     arcade: { gravity: { x: 0, y: 2400 }, debug: false } },
   input: { gamepad: true },
-  fps: { target: 60, min: 10, smoothStep: false },
+  fps: { target: 60, min: 20, smoothStep: true },
   scene: [BootScene, MenuScene, GameScene, UIScene],
 });
 
 document.getElementById('btnPause')?.addEventListener('click', () =>
   window.dispatchEvent(new Event('cbt-pause')));
 document.getElementById('btnFull')?.addEventListener('click', () => {
+  if (isIOS && !document.fullscreenEnabled) {
+    // iPhone Safari không cho fullscreen phần tử: hướng dẫn thêm vào màn hình chính
+    toast('iPhone: bấm Chia sẻ → Thêm vào MH chính để chơi toàn màn hình');
+    return;
+  }
   if (game.scale.isFullscreen) game.scale.stopFullscreen();
   else {
     game.scale.startFullscreen();
@@ -37,6 +48,15 @@ document.getElementById('btnFull')?.addEventListener('click', () => {
   }
 });
 addEventListener('contextmenu', e => e.preventDefault());
+// iOS Safari: chặn zoom 2 ngón / kéo nảy trang khi chơi
+addEventListener('gesturestart', e => e.preventDefault());
+addEventListener('dblclick', e => e.preventDefault());
+addEventListener('touchmove', e => e.preventDefault(), { passive: false });
+// mở khóa âm thanh iOS/Android ở chạm đầu tiên
+addEventListener('pointerdown', () => {
+  const ctx = (game.sound as unknown as { context?: AudioContext }).context;
+  if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {});
+}, { passive: true });
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   addEventListener('load', () => {
@@ -50,4 +70,5 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   scene: () => game.scene.getScene('Game') as GameScene,
   menu: () => game.scene.getScene('Menu'),
   toast, net,
+  quality: () => ({ low: qual.low, fps: qual.fps }),
 };

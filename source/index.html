@@ -4,16 +4,21 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#0b1e2d">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Chiến Binh Thép">
+<link rel="apple-touch-icon" href="./assets/icon-192.png">
 <title>CHIẾN BINH THÉP — Game bắn súng đi cảnh</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./assets/icon-192.png">
 <style>
   *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-  html,body{width:100%;height:100%;overflow:hidden;background:#060d14;
+  html,body{width:100%;height:100%;height:100dvh;overflow:hidden;background:#060d14;position:fixed;inset:0;
     font-family:"Segoe UI",system-ui,Arial,sans-serif;
     -webkit-user-select:none;user-select:none;touch-action:none;overscroll-behavior:none}
   #game{position:fixed;inset:0}
-  #game canvas{display:block;margin:0 auto}
+  #game canvas{display:block;margin:0 auto;image-rendering:pixelated;image-rendering:crisp-edges}
   .touchUI{display:none!important}
   body.touch.playing .touchUI{display:block!important}
   body.touch.playing .tbtn{display:flex!important}
@@ -63,7 +68,7 @@
 </div>
 <div id="btnShoot" class="tbtn touchUI">BẮN</div>
 <div id="btnJump" class="tbtn touchUI">NHẢY</div>
-<div id="btnLock" class="tbtn touchUI" style="right:calc(24px*var(--ts,1));bottom:calc(196px*var(--ts,1));width:calc(64px*var(--ts,1));height:calc(64px*var(--ts,1));font-size:calc(12px*var(--ts,1));background:rgba(90,60,180,.55)">KHÓA NGẮM</div>
+<div id="btnLock" class="tbtn touchUI" style="right:calc(124px*var(--ts,1) + env(safe-area-inset-right));bottom:calc(106px*var(--ts,1));width:calc(58px*var(--ts,1));height:calc(58px*var(--ts,1));font-size:calc(11px*var(--ts,1));background:rgba(90,60,180,.55)">KHÓA NGẮM</div>
 <div id="btnFull" class="sbtn" title="Toàn màn hình (F)">⛶</div>
 <div id="btnPause" class="sbtn" title="Tạm dừng (P)">❚❚</div>
 <div id="rotateHint">↻ Xoay ngang máy để chơi tốt nhất</div>

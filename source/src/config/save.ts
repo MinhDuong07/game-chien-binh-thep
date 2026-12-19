@@ -1,8 +1,9 @@
 export interface SaveData { unlocked: number; high: number; difficulty: number; v3?: boolean;
-  settings: { sound: boolean; music: boolean; touchSize: number } }
+  settings: { sound: boolean; music: boolean; touchSize: number;
+    quality: number; showFps: boolean } }
 const KEY = 'chienBinhThep.v1';
 export const save: SaveData = { unlocked: 1, high: 0, difficulty: 1,
-  settings: { sound: true, music: true, touchSize: 2 } };
+  settings: { sound: true, music: true, touchSize: 2, quality: 0, showFps: false } };
 try {
   const s = JSON.parse(localStorage.getItem(KEY) || 'null');
   if (s && typeof s === 'object') {
@@ -17,6 +18,8 @@ try {
       save.settings.sound = s.settings.sound !== false;
       save.settings.music = s.settings.music !== false;
       save.settings.touchSize = Math.min(2, Math.max(0, s.settings.touchSize | 0));
+      save.settings.quality = Math.min(2, Math.max(0, s.settings.quality | 0));
+      save.settings.showFps = s.settings.showFps === true;
     }
   }
 } catch { /* dữ liệu hỏng -> mặc định */ }
