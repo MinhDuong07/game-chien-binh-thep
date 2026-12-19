@@ -1,7 +1,8 @@
 import Phaser from 'phaser';
 
 export interface InputState { left: boolean; right: boolean; up: boolean;
-  down: boolean; shoot: boolean; jump: boolean; aimLock?: boolean }
+  down: boolean; shoot: boolean; jump: boolean; aimLock?: boolean;
+  proneDown?: boolean }
 
 const RUN_SPEED = 302;           // ~4.6px/frame ở 60fps
 const ACCEL_GROUND = 2600, ACCEL_AIR = 1700;
@@ -68,7 +69,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   setProne(v: boolean) {
     if (v === this.prone) return;
     this.prone = v;
-    if (v) { this.setTexture(this.idx ? 'player2_prone' : 'player_prone'); (this.body as Phaser.Physics.Arcade.Body).setSize(46, 18).setOffset(17, 24); }
+    if (v) { this.setTexture(this.idx ? 'player2_prone' : 'player_prone'); (this.body as Phaser.Physics.Arcade.Body).setSize(46, 18).setOffset(17, 26); }
     else { this.setTexture(this.idx ? 'player2' : 'player', 0); (this.body as Phaser.Physics.Arcade.Body).setSize(20, 48).setOffset(22, 24); }
   }
 
@@ -84,7 +85,10 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     }
     this.wasGround = onGround; this.prevVy = body.velocity.y;
 
-    const wantProne = inp.down && !inp.left && !inp.right && onGround;
+    // Nằm: ↓ một mình (phím) hoặc cần cảm ứng kéo chủ yếu xuống (proneDown).
+    // ↓+trái/phải cân bằng = chạy ngắm chéo xuống, không nằm, không tụt sàn.
+    const wantProne = onGround && Math.abs(body.velocity.y) < 90 &&
+      (inp.proneDown || (inp.down && !inp.left && !inp.right));
     if (wantProne && !this.prone) this.setProne(true);
     else if (!wantProne && this.prone) this.setProne(false);
 
@@ -102,12 +106,13 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       this.setDragX(onGround ? 2100 : 260);
     }
 
-    if (time < this.jumpBufUntil && inp.down && !inp.left && !inp.right &&
-        onGround && canDrop()) {
+    if (time < this.jumpBufUntil && wantProne && onGround && canDrop()) {
+      // tụt sàn một chiều CHỈ khi ↓ (nằm) + NHẢY cùng lúc trên sàn một chiều
       this.jumpBufUntil = 0; this.setProne(false);
       this.y += 6; this.setVelocityY(60);
       this.emit('drop-through');
-    } else if (time < this.jumpBufUntil && time < this.coyoteUntil && !this.prone) {
+    } else if (time < this.jumpBufUntil && time < this.coyoteUntil) {
+      if (this.prone) this.setProne(false);   // đang nằm trên đất đặc + nhảy = đứng dậy nhảy
       this.jumpBufUntil = 0; this.coyoteUntil = 0; this.jumpCut = false;
       // Super Contra: ↑+nhảy = cao, ↓+hướng+nhảy = thấp ngắn, thường ở giữa
       const jv = inp.up ? JUMP_VEL * 1.22
@@ -127,14 +132,13 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
 
     // hoạt cảnh
     if (!this.prone) {
-      if (!onGround) {   // lộn vòng somersault như Contra gốc
-        this.anims.stop(); this.setFrame(9);
-        if (this.originY !== .68) { this.setOrigin(.5, .68);
-          (this.body as Phaser.Physics.Arcade.Body).setOffset(22, 1); }
-        this.rotation = this.face * ((time - this.jumpAt) / 1000) * Math.PI * 2.6;
-      } else if (this.rotation !== 0 || this.originY !== 1) {
-        this.rotation = 0; this.setOrigin(.5, 1);
-        (this.body as Phaser.Physics.Arcade.Body).setOffset(22, 24); }
+      if (!onGround) {   // lộn vòng: 4 khung co người vẽ sẵn xoay 0/90/180/270
+        // (khung 11-14), KHÔNG xoay sprite tại runtime — xoay sprite làm thân
+        // quay quanh điểm neo lệch, nhìn như gãy ngang (lỗi người chơi báo).
+        this.anims.stop(); this.rotation = 0;
+        const step = Math.floor(Math.max(0, time - this.jumpAt) / 95) % 4;
+        this.setFrame(11 + (this.face > 0 ? step : (4 - step) % 4));
+      } else if (this.rotation !== 0) this.rotation = 0;
       else if (Math.abs(body.velocity.x) > 24) {
         if (!this.anims.isPlaying || this.anims.currentAnim?.key !== (this.idx ? 'player2-run' : 'player-run'))
           this.play(this.idx ? 'player2-run' : 'player-run');

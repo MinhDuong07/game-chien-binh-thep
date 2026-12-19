@@ -1,5 +1,5 @@
 /** Trạng thái cảm ứng dùng chung: D-pad 8 hướng + nút BẮN/NHẢY đa điểm chạm. */
-export const touch = { x: 0, y: 0, shoot: false, jump: false, lock: false, used: false };
+export const touch = { x: 0, y: 0, rawX: 0, rawY: 0, shoot: false, jump: false, lock: false, used: false };
 export function bindTouch(onFirstTouch: () => void) {
   const dpad = document.getElementById('dpad')!;
   const knob = document.getElementById('dpadKnob')!;
@@ -9,6 +9,7 @@ export function bindTouch(onFirstTouch: () => void) {
     let dx = (e.clientX - (r.left + r.width / 2)) / (r.width / 2);
     let dy = (e.clientY - (r.top + r.height / 2)) / (r.height / 2);
     const m = Math.hypot(dx, dy); if (m > 1) { dx /= m; dy /= m; }
+    touch.rawX = dx; touch.rawY = dy;
     knob.style.left = (50 + dx * 30) + '%'; knob.style.top = (50 + dy * 30) + '%';
     if (m < .16) { touch.x = 0; touch.y = 0; }
     else {
@@ -20,7 +21,7 @@ export function bindTouch(onFirstTouch: () => void) {
     dpadId = e.pointerId; dpad.setPointerCapture(e.pointerId); move(e); });
   dpad.addEventListener('pointermove', e => { if (e.pointerId === dpadId) move(e); });
   const end = (e: PointerEvent) => { if (e.pointerId === dpadId) {
-    dpadId = null; touch.x = 0; touch.y = 0; knob.style.left = '50%'; knob.style.top = '50%'; } };
+    dpadId = null; touch.x = 0; touch.y = 0; touch.rawX = 0; touch.rawY = 0; knob.style.left = '50%'; knob.style.top = '50%'; } };
   dpad.addEventListener('pointerup', end); dpad.addEventListener('pointercancel', end);
   const btn = (id: string, set: (v: boolean) => void) => {
     const el = document.getElementById(id)!;

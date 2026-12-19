@@ -9,6 +9,7 @@ export interface EnemyCtx {
 export class Enemy extends Phaser.Physics.Arcade.Sprite {
   type: string; hp: number; letter: string | null; topDown = false;
   private fireAt = 0; private aiState = 0; private aimAng = 0;
+  private stopUntil = 0;
   private baseY = 0; private bornAt = 0;
   laser?: Phaser.GameObjects.Graphics;
   arm?: Phaser.GameObjects.Image;
@@ -51,8 +52,8 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
       case 'hopper': b.setSize(44, 52).setOffset(6, 4); break;
       case 'spitter': b.setSize(50, 70).setOffset(7, 6); break;
     }
-    if (type === 'shooter' || type === 'spitter' || type === 'sniper')
-      b.setImmovable(true);
+    if (type === 'spitter' || type === 'sniper')
+      b.setImmovable(true);   // shooter di chuyển tới tầm bắn rồi dừng bắn
     if (type === 'runner') this.play('runner-run');
     if (type === 'hopper') this.play('hopper-hop');
     if (type === 'spitter') this.play('spitter-pulse');
@@ -83,23 +84,35 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
     if (this.type !== 'carrier') this.setFlipX(dir < 0);
     if (this.arm) {
       const ang = this.type === 'sniper' && this.aiState === 1 ? this.aimAng
-        : this.type === 'runner' ? (dir > 0 ? .22 : Math.PI - .22)
+        : this.type === 'runner' && time >= this.stopUntil
+          ? (dir > 0 ? .22 : Math.PI - .22)
         : this.aimed(ctx);
       this.arm.setPosition(this.x + dir * 7, this.y - 50)
         .setRotation(ang).setFlipY(dir < 0);
     }
     switch (this.type) {
-      case 'runner':
+      case 'runner': {
+        // lính cầm súng: chạy tới gần thì dừng lại bắn, không chỉ lao vào người
+        if (time < this.stopUntil) { b.setVelocityX(0); break; }
         b.setVelocityX(dir * 128 * d.enemySpeed);
-        if (b.blocked.down && Math.abs(b.velocity.x) < 8 &&
+        if (b.blocked.down && dist > 210 && dist < 540 && !ctx.playerDead &&
+            time >= this.fireAt) {
+          b.setVelocityX(0);
+          this.stopUntil = time + 520;
+          this.fireAt = time + (2300 + Math.random() * 1100) * d.enemyFire;
+          ctx.fire(this, 330, this.aimed(ctx));
+        } else if (b.blocked.down && Math.abs(b.velocity.x) < 8 &&
             Math.floor((time - this.bornAt) / 800) !==
             Math.floor((time - this.bornAt - 16) / 800)) b.setVelocityY(-540);
         break;
+      }
       case 'shooter': case 'spitter':
-        if (dist < 560 && !ctx.playerDead && time >= this.fireAt) {
-          this.schedule(ctx);
+        if (this.type === 'shooter')
+          b.setVelocityX(dist > 400 ? dir * 92 * d.enemySpeed : 0);
+        if (dist < 600 && !ctx.playerDead && time >= this.fireAt) {
+          this.schedule(ctx, .85);
           if (this.type === 'spitter') ctx.fire(this, 320, this.aimed(ctx) - .45, 620);
-          else ctx.fire(this, 270, this.aimed(ctx));
+          else ctx.fire(this, 335, this.aimed(ctx));
         }
         break;
       case 'turret':

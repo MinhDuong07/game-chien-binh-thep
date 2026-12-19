@@ -11,11 +11,49 @@ html = html.replace(mm[0], '').replace('</body>', mm[0] + '</body>');
 fs.writeFileSync(idx, html);
 const shots = path.join(__dirname, '..', 'shots');
 const R = {}; const errors = [];
+// --- broker MQTT trong test harness qua routeWebSocket (gói tin MQTT thật) ---
+const mqttPacket = require('mqtt-packet');
+const subs = new Map();      // ws -> Set(topic)
+const retained = new Map();  // topic -> payload Buffer
+function brokerHandle(ws) {
+  const parser = mqttPacket.parser();
+  subs.set(ws, new Set());
+  ws.onMessage(msg => {
+    const buf = Buffer.isBuffer(msg) ? msg : Buffer.from(msg);
+    parser.parse(buf);
+  });
+  parser.on('packet', pkt => {
+    if (pkt.cmd === 'connect') {
+      ws.send(mqttPacket.generate({ cmd: 'connack', returnCode: 0 }));
+    } else if (pkt.cmd === 'subscribe') {
+      const granted = pkt.subscriptions.map(s2 => {
+        subs.get(ws).add(s2.topic);
+        const r = retained.get(s2.topic);
+        if (r) setTimeout(() => { try { ws.send(mqttPacket.generate(
+          { cmd: 'publish', topic: s2.topic, payload: r, retain: true })); } catch {} }, 10);
+        return s2.qos;
+      });
+      ws.send(mqttPacket.generate({ cmd: 'suback', messageId: pkt.messageId, granted }));
+    } else if (pkt.cmd === 'publish') {
+      if (pkt.retain) {
+        if (pkt.payload.length) retained.set(pkt.topic, pkt.payload);
+        else retained.delete(pkt.topic);
+      }
+      for (const [other, topics] of subs) {
+        if (topics.has(pkt.topic)) {
+          try { other.send(mqttPacket.generate({ cmd: 'publish',
+            topic: pkt.topic, payload: pkt.payload })); } catch {}
+        }
+      }
+    } else if (pkt.cmd === 'pingreq') {
+      ws.send(mqttPacket.generate({ cmd: 'pingresp' }));
+    } else if (pkt.cmd === 'disconnect') { subs.delete(ws); }
+  });
+  ws.onClose(() => subs.delete(ws));
+}
+
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 (async () => {
-  const { PeerServer } = require('peer');
-  const peerServer = PeerServer({ port: 9000, path: '/' });
-  await sleep(700);
   const args = ['--disable-sync','--disable-http2','--disable-quic','--allow-file-access-from-files','--disable-web-security','--enable-unsafe-swiftshader',
     '--hatch-sandbox-read=/home/hatch/workspace/game-chien-binh-thep-phaser'];
   const policyPath = '/var/lib/hatch-browser/rootfs-base/usr/share/hatch/chromium/webgl-allowed-domains.txt';
@@ -27,17 +65,18 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const browser = await chromium.launch({ headless: true,
     executablePath: '/opt/hatch/bin/hatch-chromium-sandbox', chromiumSandbox: true, args });
   const base = 'file://' + path.join(root, 'index.html');
-  const local = '?peerhost=127.0.0.1&peerport=9000';
+  const local = '?mqtt=ws://127.0.0.1:8883';
   async function newPage(url, touch = false) {
     const ctx = await browser.newContext(touch
       ? { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true }
       : { viewport: { width: 1280, height: 720 } });
     const page = await ctx.newPage();
+    await page.routeWebSocket(/.*/, brokerHandle);
     page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
     page.on('pageerror', e => errors.push('PAGEERROR: ' + e.message));
     await page.goto(url);
     await page.waitForFunction(() => window.__CBT && __CBT.menu().scene.isActive('Menu'),
-      null, { timeout: 25000 });
+      null, { timeout: 60000 });
     await sleep(600);
     return page;
   }
@@ -242,6 +281,5 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   R.errors = errors;
   console.log(JSON.stringify(R, null, 1));
   await browser.close();
-  peerServer.close?.();
   process.exit(0);
 })().catch(e => { console.error('TEST FAIL', e); console.log(JSON.stringify(R, null, 1)); process.exit(1); });

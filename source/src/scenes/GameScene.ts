@@ -362,6 +362,8 @@ export class GameScene extends Phaser.Scene {
         right: k.D.isDown || (solo && k.RIGHT.isDown) || touch.x > 0 || this.debugMove > 0,
         up: k.W.isDown || (solo && k.UP.isDown) || touch.y < 0,
         down: k.S.isDown || (solo && k.DOWN.isDown) || touch.y > 0,
+        // cần cảm ứng kéo chủ yếu xuống = nằm (kể cả lệch ngang nhẹ)
+        proneDown: touch.y > 0 && Math.abs(touch.rawY) > Math.abs(touch.rawX) * 1.25,
         shoot: k.J.isDown || k.Z.isDown || touch.shoot || this.debugFire,
         aimLock: k.SHIFT.isDown || touch.lock,
         jump: k.K.isDown || k.X.isDown || k.SPACE.isDown || touch.jump || this.debugJump,
@@ -873,7 +875,7 @@ export class GameScene extends Phaser.Scene {
       } else {
         p.externalGround = this.slopeSnap(p, p.body as Phaser.Physics.Arcade.Body, 0);
         p.updatePlayer(time, inp, () => this.oneways.some(pl =>
-          Math.abs(p.y - pl.y) < 6 && p.x > pl.x - 6 && p.x < pl.x + pl.w + 6));
+          Math.abs(p.y - pl.y) < 6 && p.x > pl.x - 6 && p.x < pl.x + pl.width + 6));
         p.x = Phaser.Math.Clamp(p.x,
           this.bossSpawned ? this.built.arenaX + 14 : 14, this.built.len - 24);
         if (p.y > H + 90) this.killPlayer(p, true);
@@ -1189,7 +1191,7 @@ export class GameScene extends Phaser.Scene {
 
   private emitHud() {
     if (this.netRole === 'host' && this.time.now >= this.snapAt) {
-      this.snapAt = this.time.now + 40;   // ~25 ảnh chụp/giây
+      this.snapAt = this.time.now + 50;   // ~20 ảnh chụp/giây qua MQTT relay
       netSend(this.buildSnap());
     }
     this.game.events.emit('hud', {
@@ -1327,7 +1329,7 @@ export class GameScene extends Phaser.Scene {
         (this.run.players[1] ? '   ĐIỂM 2P: ' + this.run.players[1].score : ''),
       'CAO NHẤT: ' + save.high,
       '',
-      '— CHIẾN BINH THÉP v4.1 —',
+      '— CHIẾN BINH THÉP v4.2 —',
       'Thiết kế & lập trình: Phaser 3 + TypeScript',
       'Đồ họa pixel-art gốc · Âm thanh tổng hợp',
       'Cảm ơn bạn đã chơi!',
@@ -1499,8 +1501,8 @@ export class GameScene extends Phaser.Scene {
           .setRotation(sp.face > 0 ? 0 : Math.PI).setFlipY(sp.face < 0);
       } else {
         p.setTexture(i ? 'player2' : 'player', sp.frame);
-        p.rotation = sp.rot; p.setOrigin(.5, sp.rot ? .68 : 1);
-        p.arm.setVisible(!sp.rot && !sp.dead).setPosition(p.x + sp.face * 9, p.y - 50)
+        p.rotation = 0; p.setOrigin(.5, 1);
+        p.arm.setVisible(sp.frame < 9 && !sp.dead).setPosition(p.x + sp.face * 9, p.y - 50)
           .setRotation(sp.face > 0 ? 0 : Math.PI).setFlipY(sp.face < 0);
       }
       p.muzzle.setVisible(false);
