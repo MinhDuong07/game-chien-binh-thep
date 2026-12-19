@@ -13,7 +13,8 @@ export class Boss extends Phaser.Physics.Arcade.Sprite {
   core: Phaser.GameObjects.Image;
   beam: { low: boolean; t: number } | null = null;
   warnings: { x: number; t: number }[] = [];
-  private t = 0; private stage: number; private pattern = 0; topDown = false;
+  private t = 0; private prevT = 0;
+  private stage: number; private pattern = 0; topDown = false;
   private baseX = 0; private baseY = 0;
   beamGfx: Phaser.GameObjects.Graphics;
 
@@ -59,7 +60,14 @@ export class Boss extends Phaser.Physics.Arcade.Sprite {
   }
   updateBoss(delta: number, ctx: BossCtx) {
     if (this.dead) return;
+    this.prevT = this.t;
     this.t += delta / 16.667;
+    // Mốc chu kỳ theo kiểu "vừa bước qua": máy lag khung hình dài nhảy
+    // qua đúng frame mốc (cyc===170) thì boss không bao giờ gọi quân.
+    const crossed = (mark: number) => {
+      const a = Math.floor(this.prevT) % 360, b = Math.floor(this.t) % 360;
+      return a <= b ? (mark > a && mark <= b) : (mark > a || mark <= b);
+    };
     if (this.stage === 0 && !this.topDown) {   // trực thăng lượn sóng
       this.y = this.baseY + Math.sin(this.t * .045) * 46;
       this.x = this.baseX + Math.sin(this.t * .021) * 70;
@@ -76,6 +84,11 @@ export class Boss extends Phaser.Physics.Arcade.Sprite {
       this.body!.reset(this.x, this.y);
     }
     const cyc = Math.floor(this.t) % 360;
+    // Mọi boss đều tiếp tục gọi quân (kể cả sau khi người chơi chết/hồi
+    // sinh, như Super Contra): mỗi chu kỳ ~6s thêm 1 lính nếu chưa đủ 3.
+    if (crossed(320) && ctx.minions < 3)
+      ctx.spawnMinion('runner', this.x + (this.x < 480 ? 170 : -170),
+        this.topDown ? this.y + 190 : GY);
     const cx = this.core.x, cy = this.core.y;
     const angToP = Math.atan2((ctx.playerY - 26) - cy, ctx.playerX - cx);
     const fire = (ang: number, sp: number, grav = 0) =>
@@ -86,7 +99,7 @@ export class Boss extends Phaser.Physics.Arcade.Sprite {
           for (let i = 0; i < 3; i++)
             this.scene.time.delayedCall(i * 170, () => {
               if (this.active && !this.dead) fire(angToP, 285); });
-        if (cyc === 200 && ctx.minions < 3) {
+        if (crossed(200) && ctx.minions < 3) {
           ctx.spawnMinion('runner', this.x - 130, this.topDown ? this.y + 180 : GY);
           ctx.spawnMinion('runner', this.x + 150, this.topDown ? this.y + 180 : GY);
         }
@@ -94,7 +107,7 @@ export class Boss extends Phaser.Physics.Arcade.Sprite {
       case 1:
         /* shield do chu kỳ lõi chung ở trên */
         if (cyc % 130 === 0 && !ctx.playerDead) fire(angToP - .5, 370, 540);
-        if (cyc === 170 && ctx.minions < 3) ctx.spawnMinion(this.topDown ? 'tank' : 'drone', this.x - 220, this.topDown ? this.y + 200 : 300);
+        if (crossed(170) && ctx.minions < 3) ctx.spawnMinion(this.topDown ? 'tank' : 'drone', this.x - 220, this.topDown ? this.y + 200 : 300);
         break;
       case 2:
         if (cyc % 120 === 0)
@@ -114,7 +127,7 @@ export class Boss extends Phaser.Physics.Arcade.Sprite {
           for (let i = 0; i < 6; i++) fire(base + i * Math.PI / 3, 195);
         }
         if (cyc % 150 === 75 && !ctx.playerDead) fire(angToP, 335);
-        if (cyc === 260 && ctx.minions < 3) ctx.spawnMinion(this.topDown ? 'hopper' : 'hopper', this.x - 140, this.topDown ? this.y + 180 : GY);
+        if (crossed(260) && ctx.minions < 3) ctx.spawnMinion(this.topDown ? 'hopper' : 'hopper', this.x - 140, this.topDown ? this.y + 180 : GY);
         break;
     }
     // đá rơi

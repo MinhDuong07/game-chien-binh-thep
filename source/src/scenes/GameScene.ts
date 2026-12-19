@@ -615,7 +615,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   // ---------------------------------------------------------- sinh địch / vật phẩm
-  private spawnEnemy(type: string, x: number, y: number, letter?: string) {
+  private spawnEnemy(type: string, x: number, y: number, letter?: string,
+                     source: Enemy['spawnSource'] = 'dynamic') {
     // gỡ kẹt khi sinh: địch sinh bên trong gờ/tường đặc (vd dưới gờ đất)
     // sẽ bị chôn chân một chỗ — nâng lên mặt khối hoặc đẩy ra mép gần nhất
     if (!this.topDown && !['drone', 'carrier', 'turret'].includes(type)) {
@@ -627,6 +628,7 @@ export class GameScene extends Phaser.Scene {
       }
     }
     const e = new Enemy(this, type, x, y, save.difficulty === 2, letter, this.topDown);
+    e.spawnSource = source; e.homeX = e.x; e.homeY = e.y;
     this.enemies.push(e);
     this.physics.add.collider(e, this.solids);
     if (!this.topDown)
@@ -1042,6 +1044,9 @@ export class GameScene extends Phaser.Scene {
       this.players[idx] = p;
       if (idx === 0) this.player = p;
       this.setupPlayer(p);
+      // Hồi sinh chỉ xóa ĐẠN địch cho công bằng (+ bất tử 3s ở trên):
+      // địch còn sống, điểm sinh cố định và quân boss giữ nguyên như
+      // Super Contra — không dọn sạch sân sau mỗi lần chết.
       this.ebullets.children.each(c => { c.destroy(); return true; });
 
     } else if (this.players.every(p => p.dead)) {
@@ -1144,8 +1149,16 @@ export class GameScene extends Phaser.Scene {
             this.players.some(q => q !== p && !q.dead)))
         this.respawnOrGameOver(p);
     const diff = DIFFS[save.difficulty];
+    // Trần địch chỉ tính địch gần khung hình: địch cố định ở xa (chưa giết,
+    // người chơi chết/hồi sinh lùi lại) không được chặn spawner ở chỗ hiện tại.
     let alive = 0;
-    for (const e of this.enemies) if (e.active && e.type !== 'carrier') alive++;
+    for (const e of this.enemies) {
+      if (!e.active || e.type === 'carrier') continue;
+      const near = this.topDown
+        ? e.y > this.viewTop() - 520 && e.y < this.viewTop() + this.viewH() + 520
+        : e.x > this.viewLeft() - 560 && e.x < this.viewRight() + 560;
+      if (near) alive++;
+    }
     // Luật 2P kiểu Super C: hai khẩu súng -> địch dày hơn ~30%
     const cap2p = this.run.coop ? Math.ceil(diff.maxAlive * 1.3) : diff.maxAlive;
     const maxAlive = qual.low ? Math.max(5, cap2p - 3) : cap2p;
@@ -1296,9 +1309,13 @@ export class GameScene extends Phaser.Scene {
     if (this.topDown) {
       for (const sp of this.built.tdSpawns) {
         if (sp.done) continue;
-        if (sp.y > this.viewTop() + this.viewH() + 320) { sp.done = true; continue; }
-        if (sp.y < this.viewTop() + this.viewH() + 100 && alive < maxAlive) {
-          sp.done = true; this.spawnEnemy(sp.type, sp.x, sp.y);
+        // Điểm cố định KHÔNG bị bỏ qua vĩnh viễn khi camera nhảy (vào sân
+        // boss scrollY về 0) hay khi đầy trần địch: chờ tới khi vào vùng
+        // kích hoạt hai phía (kể cả hồi sinh lùi lại) rồi mới sinh, 1 lần.
+        if (sp.y > this.viewTop() - 160 &&
+            sp.y < this.viewTop() + this.viewH() + 100 && alive < maxAlive) {
+          sp.done = true; alive++;
+          this.spawnEnemy(sp.type, sp.x, sp.y, undefined, 'fixed');
         }
       }
       if (!this.bossSpawned && minY < 860) this.spawnBoss();
@@ -1306,9 +1323,12 @@ export class GameScene extends Phaser.Scene {
     } else {
       for (const sp of this.built.spawns) {
         if (sp.done) continue;
-        if (sp.x < this.viewLeft() - 280) { sp.done = true; continue; }
-        if (sp.x < this.viewRight() + 70 && alive < maxAlive) {
-          sp.done = true; this.spawnEnemy(sp.type, sp.x, sp.y);
+        // Như top-down: điểm cố định chờ sinh, không mất hẳn vì đầy trần
+        // địch/camera lướt qua; chết hồi sinh lùi lại vẫn gặp lại địch này.
+        if (sp.x > this.viewLeft() - 160 && sp.x < this.viewRight() + 70 &&
+            alive < maxAlive) {
+          sp.done = true; alive++;
+          this.spawnEnemy(sp.type, sp.x, sp.y, undefined, 'fixed');
         }
       }
       // cục bay mang vũ khí: 1 người tối đa 1 cục, 2 người tối đa 2 cục
@@ -1378,6 +1398,20 @@ export class GameScene extends Phaser.Scene {
     for (let ei = this.enemies.length - 1; ei >= 0; ei--) {
       const e = this.enemies[ei];
       if (!e.active) continue;
+      // Địch cố định quá xa khung hình: về điểm nhà ngủ, không đuổi
+      // xuyên map dồn cục, cũng không bị xóa — quay lại gần là thức.
+      if (e.spawnSource === 'fixed') {
+        const far = this.topDown
+          ? e.y > this.viewTop() + this.viewH() + 900 || e.y < this.viewTop() - 900
+          : e.x < this.viewLeft() - 1000 || e.x > this.viewRight() + 1000;
+        if (far) {
+          if (!e.dormant) { e.dormant = true;
+            e.body!.reset(e.homeX, e.homeY); e.setVelocity(0, 0);
+            e.arm?.setVisible(false); e.laser?.clear(); }
+          continue;
+        }
+        if (e.dormant) { e.dormant = false; e.arm?.setVisible(true); }
+      }
       const tgt = this.nearestPlayer(e.x, e.y);
       ctx.playerX = tgt.x; ctx.playerY = tgt.y; ctx.playerDead = tgt.dead;
       e.updateEnemy(time, ctx);
@@ -1401,11 +1435,28 @@ export class GameScene extends Phaser.Scene {
           }
         }
       }
-      // kẹt cứng qua nhiều lần giải kẹt: rút lui/biến mất, đợt mới tràn vào
-      if (e.stuckCount >= 4) { e.destroyAll(); this.enemies.splice(ei, 1); continue; }
-      const gone = this.topDown
-        ? e.y > cam.scrollY + H + 260
-        : e.x < this.viewLeft() - 460 || e.y > H + 180;
+      // Địch cố định/quân boss KHÔNG biến mất vì kẹt, ra ngoài khung hình
+      // hay người chơi chết-hồi sinh (lỗi sân xe tăng màn 2: camera về
+      // scrollY=0 nên mọi địch y>800 bị dọn, chỉ còn boss). Kẹt cứng thì
+      // đưa về điểm nhà; rơi vực thì đặt lại điểm nhà. Chỉ địch tràn màn
+      // hình (dynamic) mới rút lui khi ra xa, đợt mới tràn vào thay.
+      if (e.stuckCount >= 4) {
+        if (e.spawnSource === 'dynamic') {
+          e.destroyAll(); this.enemies.splice(ei, 1); continue;
+        }
+        e.stuckCount = 0;
+        e.body!.reset(e.homeX, e.homeY); e.setVelocity(0, 0);
+        continue;
+      }
+      if (!this.topDown && e.y > H + 180) {
+        if (e.spawnSource === 'dynamic') {
+          e.destroyAll(); this.enemies.splice(ei, 1); continue;
+        }
+        e.body!.reset(e.homeX, e.homeY); e.setVelocity(0, 0); continue;
+      }
+      const gone = e.spawnSource === 'dynamic' && (this.topDown
+        ? e.y > cam.scrollY + H + 420
+        : e.x < this.viewLeft() - 460);
       if (gone) { e.destroyAll(); this.enemies.splice(ei, 1); }
     }
 
@@ -1415,10 +1466,13 @@ export class GameScene extends Phaser.Scene {
       this.boss.updateBoss(delta, {
         playerX: tgt.x, playerY: tgt.y, playerDead: tgt.dead,
         arenaX: this.built.arenaX,
-        minions: this.enemies.filter(e => e.active).length,
+        // trần quân boss chỉ tính quân boss gọi: địch cố định còn sót
+        // không được chặn boss gọi thêm quân sau khi người chơi chết
+        minions: this.enemies.filter(e => e.active &&
+          e.spawnSource === 'boss').length,
         shoot: (x, y, ang, speed, grav = 0) =>
           this.enemyFire(x, y, speed, ang, grav, grav > 900),
-        spawnMinion: (type, x, y) => this.spawnEnemy(type, x, y),
+        spawnMinion: (type, x, y) => this.spawnEnemy(type, x, y, undefined, 'boss'),
       });
       if (!this.topDown) {
         const br = this.boss.beamRect(this.built.arenaX);
@@ -1775,7 +1829,7 @@ export class GameScene extends Phaser.Scene {
         (this.run.players[1] ? '   ĐIỂM 2P: ' + this.run.players[1].score : ''),
       'CAO NHẤT: ' + save.high,
       '',
-      '— CHIẾN BINH THÉP v5.1 —',
+      '— CHIẾN BINH THÉP v5.2 —',
       'Thiết kế & lập trình: Phaser 3 + TypeScript',
       'Đồ họa pixel-art gốc · Âm thanh tổng hợp',
       'Cảm ơn bạn đã chơi!',
@@ -2143,7 +2197,8 @@ export class GameScene extends Phaser.Scene {
       view: { l: Math.round(this.viewLeft()), r: Math.round(this.viewRight()),
         w: Math.round(this.viewW()), h: Math.round(this.viewH()) },
       enemyList: this.enemies.filter(e => e.active).map(e =>
-        ({ t: e.type, x: Math.round(e.x), y: Math.round(e.y), stuck: e.stuckCount })),
+        ({ t: e.type, x: Math.round(e.x), y: Math.round(e.y), stuck: e.stuckCount,
+           src: e.spawnSource, hp: e.hp })),
       barrierLeft: Math.max(0, Math.round(this.player.barrierUntil - this.time.now)),
       proneH: this.player.body!.height, standH: 48,
       invulnLeft: Math.max(0, Math.round(this.player.invulnUntil - this.time.now)),

@@ -8,6 +8,13 @@ export interface EnemyCtx {
 
 export class Enemy extends Phaser.Physics.Arcade.Sprite {
   type: string; hp: number; letter: string | null; topDown = false;
+  /** fixed = điểm đặt sẵn trên map · boss = quân boss gọi · dynamic = tràn màn hình.
+   *  Chỉ dynamic mới bị dọn khi ra xa khung hình; fixed/boss sống tới khi bị giết. */
+  spawnSource: 'fixed' | 'boss' | 'dynamic' = 'dynamic';
+  homeX = 0; homeY = 0;
+  /** Địch cố định ở quá xa: ngủ tại điểm nhà (không đuổi xuyên map,
+   *  không bị xóa); người chơi quay lại/hồi sinh gần thì thức dậy. */
+  dormant = false;
   private fireAt = 0; private aiState = 0; private aimAng = 0;
   private stopUntil = 0;
   private lastX = 0; private lastY = 0; private stuckSince = 0; private unstickAt = 0;

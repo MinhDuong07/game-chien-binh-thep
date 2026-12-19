@@ -1,5 +1,5 @@
 export const W = 960, H = 540, GY = 470;
-export const VERSION = 'v5.1 · Phaser Engine';
+export const VERSION = 'v5.2 · Phaser Engine';
 /** Zoom camera ra xa: thấy nhiều sân hơn, nhân vật nhỏ tương đối như ảnh tham chiếu */
 export const CAM_ZOOM = .78, CAM_ZOOM_TD = .86;
 
