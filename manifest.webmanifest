@@ -1,0 +1,17 @@
+{
+  "name": "CHIẾN BINH THÉP — Game bắn súng đi cảnh",
+  "short_name": "Chiến Binh Thép",
+  "description": "Game bắn súng đi cảnh 5 màn, 5 trùm cuối màn. Chơi trên PC, Android, iOS, máy tính bảng.",
+  "lang": "vi",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#0b1e2d",
+  "theme_color": "#0b1e2d",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

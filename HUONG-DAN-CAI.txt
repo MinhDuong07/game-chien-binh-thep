@@ -1,0 +1,32 @@
+CHIẾN BINH THÉP — HƯỚNG DẪN CÀI ĐẶT & CHƠI
+==========================================
+
+CÁCH NHANH NHẤT: mở link game bằng trình duyệt là chơi ngay, không cần cài.
+Cài thành ứng dụng để chơi toàn màn hình và offline:
+
+ANDROID (Chrome):
+1. Mở link game trong Chrome (đừng mở trong Zalo/Facebook — bấm ⋮ chọn "Mở bằng Chrome").
+2. Bấm nút ⋮ góc phải trên → "Cài đặt ứng dụng" (hoặc "Thêm vào Màn hình chính").
+3. Mở biểu tượng "Chiến Binh Thép" ngoài màn hình chính, xoay ngang máy và chơi.
+
+IPHONE / IPAD (Safari):
+1. Mở link game bằng Safari (bắt buộc Safari, Chrome trên iPhone không cài được).
+2. Bấm nút Chia sẻ (hình vuông có mũi tên lên) → "Thêm vào MH chính" → "Thêm".
+3. Mở biểu tượng ngoài màn hình chính, xoay ngang máy và chơi.
+Lưu ý: Safari trên iPhone không cho web vào toàn màn hình thật như Android;
+bản cài từ Màn hình chính là cách gần nhất và không còn thanh địa chỉ.
+
+PC / LAPTOP (Chrome hoặc Edge):
+1. Mở link game, bấm biểu tượng cài đặt ở cuối thanh địa chỉ,
+   hoặc menu ⋮ → "Cài đặt Chiến Binh Thép".
+2. Hoặc chơi thẳng trên trình duyệt: ←→↑↓/WASD di chuyển & ngắm 8 hướng,
+   J bắn, K/Space nhảy, P tạm dừng, F toàn màn hình, M tắt tiếng.
+
+CÁCH CHƠI:
+- Giữ ↓ để nằm bắn thấp; ↓ + Nhảy để tụt xuống bục; ngắm xuống khi đang nhảy.
+- Bắn hạ tàu bay và cảm biến đỏ để lấy vũ khí M/S/L/F/R/B.
+- Cuối mỗi màn có trùm: chỉ bắn vào điểm yếu phát sáng màu đỏ.
+- Tiến trình, điểm cao và cài đặt tự lưu trên máy của bạn.
+
+File game-contra.html (bản 1 file) mở trực tiếp bằng trình duyệt, chơi offline,
+không cần mạng, không cần cài đặt.
