@@ -13,20 +13,37 @@ export class Boss extends Phaser.Physics.Arcade.Sprite {
   core: Phaser.GameObjects.Image;
   beam: { low: boolean; t: number } | null = null;
   warnings: { x: number; t: number }[] = [];
-  private t = 0; private stage: number;
+  private t = 0; private stage: number; private pattern = 0; topDown = false;
+  private baseX = 0; private baseY = 0;
   beamGfx: Phaser.GameObjects.Graphics;
 
-  constructor(scene: Phaser.Scene, stage: number, arenaX: number, diffIdx: number) {
+  constructor(scene: Phaser.Scene, stage: number, arenaX: number, diffIdx: number,
+              topDown = false) {
     const cfg = BOSSES[stage];
-    super(scene, arenaX + 800, GY, cfg.tex);
-    this.stage = stage;
+    super(scene, topDown ? 480 : arenaX + 800, topDown ? 300 : GY, cfg.tex);
+    this.stage = stage; this.pattern = cfg.pattern; this.topDown = topDown;
+    this.baseX = this.x; this.baseY = this.y;
     this.hp = this.max = Math.round(cfg.hp *
       (diffIdx === 0 ? .75 : diffIdx === 2 ? 1.25 : 1));
     scene.add.existing(this); scene.physics.add.existing(this);
-    this.setOrigin(.5, 1).setDepth(16);
-    (this.body as Phaser.Physics.Arcade.Body).setSize(cfg.w - 26, cfg.h - 14)
-      .setOffset(13, 14).setAllowGravity(false).setImmovable(true);
-    this.core = scene.add.image(this.x - cfg.w / 2 + 26, GY - 86, 'core').setDepth(17).setDisplaySize(84, 84);
+    this.setTint(cfg.tint).setScale(cfg.scale);
+    if (topDown) {
+      this.setOrigin(.5, .5).setDepth(16);
+      (this.body as Phaser.Physics.Arcade.Body).setSize(cfg.w - 50, cfg.h - 50)
+        .setOffset(25, 25).setAllowGravity(false).setImmovable(true);
+      this.core = scene.add.image(this.x, this.y, 'core').setDepth(17).setDisplaySize(76, 76);
+    } else if (stage === 0) {   // trực thăng bay lơ lửng, lõi giữa thân
+      this.y = GY - 210; this.baseY = this.y;
+      this.setOrigin(.5, .5).setDepth(16);
+      (this.body as Phaser.Physics.Arcade.Body).setSize(cfg.w - 40, cfg.h - 60)
+        .setOffset(20, 30).setAllowGravity(false).setImmovable(true);
+      this.core = scene.add.image(this.x - 60, this.y + 10, 'core').setDepth(17).setDisplaySize(72, 72);
+    } else {
+      this.setOrigin(.5, 1).setDepth(16);
+      (this.body as Phaser.Physics.Arcade.Body).setSize(cfg.w - 26, cfg.h - 14)
+        .setOffset(13, 14).setAllowGravity(false).setImmovable(true);
+      this.core = scene.add.image(this.x - cfg.w / 2 + 26, GY - 86, 'core').setDepth(17).setDisplaySize(84, 84);
+    }
     scene.tweens.add({ targets: this.core, scaleX: .92, scaleY: .92, duration: 420,
       yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
     this.beamGfx = scene.add.graphics().setDepth(15);
@@ -43,26 +60,41 @@ export class Boss extends Phaser.Physics.Arcade.Sprite {
   updateBoss(delta: number, ctx: BossCtx) {
     if (this.dead) return;
     this.t += delta / 16.667;
+    if (this.stage === 0 && !this.topDown) {   // trực thăng lượn sóng
+      this.y = this.baseY + Math.sin(this.t * .045) * 46;
+      this.x = this.baseX + Math.sin(this.t * .021) * 70;
+      this.core.setPosition(this.x - 60, this.y + 10);
+      this.body!.reset(this.x, this.y);
+    }
+    // state machine: lõi mở -> bắn theo mẫu -> lõi đóng ngắn (telegraph rõ)
+    const cyc0 = Math.floor(this.t) % 360;
+    this.shield = cyc0 >= 262;
+    this.core.setAlpha(this.shield ? .3 : 1);
+    if (this.topDown) {
+      this.x = this.baseX + Math.sin(this.t * .016) * 190;
+      this.core.setPosition(this.x, this.y);
+      this.body!.reset(this.x, this.y);
+    }
     const cyc = Math.floor(this.t) % 360;
     const cx = this.core.x, cy = this.core.y;
     const angToP = Math.atan2((ctx.playerY - 26) - cy, ctx.playerX - cx);
     const fire = (ang: number, sp: number, grav = 0) =>
       ctx.shoot(cx, cy, ang, sp, grav);
-    switch (this.stage) {
+    switch (this.pattern) {
       case 0:
         if (cyc % 110 === 0 && !ctx.playerDead)
           for (let i = 0; i < 3; i++)
             this.scene.time.delayedCall(i * 170, () => {
               if (this.active && !this.dead) fire(angToP, 285); });
         if (cyc === 200 && ctx.minions < 3) {
-          ctx.spawnMinion('runner', this.x - 130, GY);
-          ctx.spawnMinion('runner', this.x - 200, GY);
+          ctx.spawnMinion('runner', this.x - 130, this.topDown ? this.y + 180 : GY);
+          ctx.spawnMinion('runner', this.x + 150, this.topDown ? this.y + 180 : GY);
         }
         break;
       case 1:
-        this.shield = cyc > 210;
+        /* shield do chu kỳ lõi chung ở trên */
         if (cyc % 130 === 0 && !ctx.playerDead) fire(angToP - .5, 370, 540);
-        if (cyc === 170 && ctx.minions < 3) ctx.spawnMinion('drone', this.x - 220, 300);
+        if (cyc === 170 && ctx.minions < 3) ctx.spawnMinion(this.topDown ? 'tank' : 'drone', this.x - 220, this.topDown ? this.y + 200 : 300);
         break;
       case 2:
         if (cyc % 120 === 0)
@@ -82,7 +114,7 @@ export class Boss extends Phaser.Physics.Arcade.Sprite {
           for (let i = 0; i < 6; i++) fire(base + i * Math.PI / 3, 195);
         }
         if (cyc % 150 === 75 && !ctx.playerDead) fire(angToP, 335);
-        if (cyc === 260 && ctx.minions < 3) ctx.spawnMinion('hopper', this.x - 140, GY);
+        if (cyc === 260 && ctx.minions < 3) ctx.spawnMinion(this.topDown ? 'hopper' : 'hopper', this.x - 140, this.topDown ? this.y + 180 : GY);
         break;
     }
     // đá rơi

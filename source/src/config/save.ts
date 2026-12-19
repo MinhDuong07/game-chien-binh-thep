@@ -1,4 +1,4 @@
-export interface SaveData { unlocked: number; high: number; difficulty: number;
+export interface SaveData { unlocked: number; high: number; difficulty: number; v3?: boolean;
   settings: { sound: boolean; music: boolean; touchSize: number } }
 const KEY = 'chienBinhThep.v1';
 export const save: SaveData = { unlocked: 1, high: 0, difficulty: 1,
@@ -6,7 +6,11 @@ export const save: SaveData = { unlocked: 1, high: 0, difficulty: 1,
 try {
   const s = JSON.parse(localStorage.getItem(KEY) || 'null');
   if (s && typeof s === 'object') {
-    save.unlocked = Math.min(5, Math.max(1, s.unlocked | 0 || 1));
+    save.unlocked = Math.min(8, Math.max(1, s.unlocked | 0 || 1));
+    if (!s.v3) { // chuyển đổi save v2 (5 màn) sang v3 (8 màn)
+      save.unlocked = [1, 3, 4, 5, 8][Math.min(5, Math.max(1, s.unlocked | 0 || 1)) - 1];
+      save.v3 = true;
+    }
     save.high = Math.max(0, s.high | 0);
     save.difficulty = Math.min(2, Math.max(0, s.difficulty | 0));
     if (s.settings) {

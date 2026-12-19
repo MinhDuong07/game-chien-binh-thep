@@ -19,8 +19,13 @@ export class BootScene extends Phaser.Scene {
     this.load.spritesheet('spitter', A + 'spitter.png', { frameWidth: 64, frameHeight: 76 });
     this.load.spritesheet('explosion', A + 'explosion.png', { frameWidth: 64, frameHeight: 64 });
     for (const n of ['arm', 'muzzle', 'turret', 'drone', 'carrier', 'core', 'bullet',
-      'bullet_s', 'laser', 'fireball', 'ebullet', 'rock', 'dot', 'sensor', 'pickup', 'bridge', 'water'])
+      'bullet_s', 'laser', 'fireball', 'ebullet', 'rock', 'dot', 'sensor', 'pickup', 'bridge', 'water',
+      'td_turret', 'td_tank', 'td_hopper', 'td_spitter', 'td_floor1', 'td_floor4',
+      'td_wall1', 'td_wall4', 'td_crate', 'td_boss_tank', 'td_boss_alien',
+      'boss_heli', 'flame', 'spike', 'hyper'])
       this.load.image(n, A + n + '.png');
+    for (const n of ['td_player', 'td_runner', 'td_shooter'])
+      this.load.spritesheet(n, A + n + '.png', { frameWidth: 56, frameHeight: 56 });
     for (let i = 0; i < 5; i++) {
       this.load.image('boss' + i, A + 'boss' + i + '.png');
       this.load.image('ground' + i, A + 'ground' + i + '.png');

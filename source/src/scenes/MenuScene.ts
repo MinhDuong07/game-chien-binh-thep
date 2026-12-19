@@ -7,7 +7,7 @@ interface Item { label: string; act: () => void; disabled?: boolean }
 
 export class MenuScene extends Phaser.Scene {
   private mode: 'title' | 'levels' | 'help' | 'settings' = 'title';
-  private sel = 0;
+  private sel = 0; coop = false; secret10 = false; private codeBuf: string[] = [];
   private ui!: Phaser.GameObjects.Container;
   private far!: Phaser.GameObjects.TileSprite;
   private mid!: Phaser.GameObjects.TileSprite;
@@ -27,7 +27,7 @@ export class MenuScene extends Phaser.Scene {
     const arm = this.add.image(140, GY - 70, 'arm').setOrigin(.1, .5).setScale(1.5)
       .setRotation(-.5).setDepth(3);
     this.tweens.add({ targets: arm, rotation: -.38, duration: 900, yoyo: true, repeat: -1 });
-    this.add.sprite(832, GY, 'shooter', 0).setOrigin(.5, 1).setScale(1.5)
+    this.add.sprite(832, GY, 'player', 0).setOrigin(.5, 1).setScale(1.5).setTint(0xd9a7ff)
       .setFlipX(true).setDepth(2);
     this.add.image(820, GY - 70, 'arm').setOrigin(.1, .5).setScale(1.5)
       .setRotation(Math.PI - .15).setFlipY(true).setDepth(3);
@@ -45,6 +45,8 @@ export class MenuScene extends Phaser.Scene {
     switch (this.mode) {
       case 'title': return [
         { label: '▶ CHƠI MỚI', act: () => this.startRun(0) },
+        { label: 'NGƯỜI CHƠI: ' + (this.coop ? '2 NGƯỜI CO-OP' : '1 NGƯỜI'),
+          act: () => { this.coop = !this.coop; this.draw(); } },
         { label: 'CHỌN MÀN', act: () => this.goto('levels') },
         { label: 'ĐỘ KHÓ: ' + DIFFS[save.difficulty].name.toUpperCase(), act: () => {
           save.difficulty = (save.difficulty + 1) % 3; persist(); this.draw(); } },
@@ -75,8 +77,10 @@ export class MenuScene extends Phaser.Scene {
   private goto(mode: MenuScene['mode'], sel = 0) { this.mode = mode; this.sel = sel; this.draw(); }
   private startRun(stage: number) {
     const d = DIFFS[save.difficulty];
-    this.registry.set('run', { score: 0, lives: d.lives, continues: 3,
-      nextExtra: 20000, weapon: '', rapid: false });
+    const mk = () => ({ score: 0, lives: this.secret10 ? 10 : d.lives, nextExtra: 20000,
+      weapon: '', weaponLv: 1, rapid: false });
+    this.registry.set('run', { continues: 3, hyper: 1, coop: this.coop,
+      players: this.coop ? [mk(), mk()] : [mk()] });
     sfx(this, 'pickup');
     this.scene.start('Game', { stage });
   }
@@ -107,33 +111,35 @@ export class MenuScene extends Phaser.Scene {
     this.add; // (giữ tree-shaking yên)
     if (this.mode === 'title') {
       this.txt(W / 2, 92, 'CHIẾN BINH THÉP', 58, '#ffd94d');
-      this.txt(W / 2, 138, 'BẮN SÚNG ĐI CẢNH · 5 MÀN · 5 TRÙM CUỐI MÀN', 18, '#bfe8ff');
+      this.txt(W / 2, 138, 'SUPER CONTRA STYLE · 8 MÀN · CUỘN NGANG + NHÌN TỪ TRÊN XUỐNG', 18, '#bfe8ff');
       this.txt(W - 196, 26, VERSION, 15, '#ffe27a');
       if (save.high > 0) this.txt(W / 2, 166, 'ĐIỂM CAO NHẤT: ' + save.high, 16, '#ffe27a');
-      this.drawMenu(this.items(), 222, 47);
-      this.txt(W / 2, 492, 'PC: ←→↑↓/WASD di chuyển & ngắm · J bắn · K/Space nhảy · P tạm dừng · F toàn màn hình', 15, '#cfe9f7');
-      this.txt(W / 2, 516, 'Điện thoại: D-pad 8 hướng + nút BẮN / NHẢY · ↓ nằm bắn · ↓+NHẢY tụt xuống bục', 15, '#cfe9f7');
+      this.drawMenu(this.items(), 208, 42);
+      this.txt(W / 2, 492, 'PC: WASD/phím mũi tên di chuyển & ngắm · J bắn · K/Space nhảy · P tạm dừng · F toàn màn hình', 15, '#cfe9f7');
+      this.txt(W / 2, 516, 'Điện thoại: D-pad 8 hướng + BẮN / NHẢY / KHÓA NGẮM · Có mã bí mật 10 mạng ẩn ở màn hình này…', 15, '#cfe9f7');
     } else if (this.mode === 'levels') {
-      this.txt(W / 2, 84, 'CHỌN MÀN', 38, '#ffd94d');
-      this.txt(W / 2, 122, 'Qua màn để mở khóa màn tiếp theo', 17, '#bfe8ff');
-      this.drawMenu(this.items(), 182, 52, 20);
+      this.txt(W / 2, 70, 'CHỌN MÀN', 36, '#ffd94d');
+      this.txt(W / 2, 104, 'Qua màn để mở khóa màn tiếp theo · Màn 2 & 6 nhìn từ trên xuống', 16, '#bfe8ff');
+      this.drawMenu(this.items(), 168, 40, 18);
     } else if (this.mode === 'help') {
       const panel = this.add.rectangle(W / 2, 256, 740, 412, 0x04121e, .88)
         .setStrokeStyle(2, 0x8cdcff, .5);
       this.ui.add(panel);
       this.txt(W / 2, 92, 'HƯỚNG DẪN CHƠI', 32, '#ffd94d');
       const lines = [
-        'Di chuyển & ngắm 8 hướng: phím ←→↑↓ hoặc WASD / D-pad cảm ứng',
-        'Bắn: J hoặc Z (giữ để bắn liên tục) · Nhảy: K, X hoặc Space (giữ = nhảy cao)',
-        'Nằm bắn: giữ ↓ trên mặt đất — đạn bay thấp, tránh đạn địch bay cao',
-        'Tụt xuống bục: giữ ↓ rồi bấm Nhảy · Ngắm xuống chỉ khi đang nhảy',
-        'Bắn hạ tàu bay & cảm biến đỏ để lấy vũ khí: M súng máy · S đạn chùm',
-        'L laser xuyên thấu · F cầu lửa xoắn · R bắn nhanh · B khiên bất tử',
-        'Chết sẽ mất vũ khí đặc biệt. Đạt mốc điểm để thêm mạng.',
-        'Cuối mỗi màn có TRÙM: bắn thân cũng mất máu, điểm yếu đỏ chí mạng x3!',
-        'Độ khó Thường/Khó: trúng 1 phát là mất mạng — như kinh điển.',
-        'Tay cầm chơi game cũng dùng được. P tạm dừng · M tắt tiếng · F toàn màn hình.'];
-      lines.forEach((l, i) => this.txt(W / 2, 140 + i * 31, l, 16.5, '#eaf6ff', false));
+        '1P: WASD di chuyển/ngắm · J bắn · K nhảy · (chơi 1 mình dùng phím mũi tên cũng được)',
+        '2P CO-OP: P1 WASD+J/K · P2 phím mũi tên + , bắn / . nhảy · 2 tay cầm cũng được',
+        'Nhảy cao: giữ Lên+Nhảy · Nhảy thấp: Xuống+hướng+Nhảy · Nằm: giữ Xuống · Tụt bục: Xuống+Nhảy',
+        'Màn 2 & 6 NHÌN TỪ TRÊN XUỐNG: di chuyển/bắn 8 hướng, không nhảy/nằm',
+        'Ở màn trên xuống, nút Nhảy = BOM HYPER xóa sạch địch · Giữ Shift/KHÓA NGẮM để khóa hướng bắn',
+        'F giữ 1-2 giây rồi thả = cầu lửa khổng lồ · B khiên bất tử 20 giây · R đạn nhanh hơn',
+        'Nhặt trùng vũ khí để CỘNG DỒN lên Lv2 ★: S 3 tia→5 tia · M nhanh hơn',
+        'L laser dày mạnh hơn · F cầu lửa to hơn · R bắn nhanh · B khiên · H bom hyper',
+        'Chết mất vũ khí về súng thường. Bom hyper giữ qua các màn trên xuống.',
+        'Cuối mỗi màn có TRÙM: bắn thân mất máu, điểm yếu đỏ chí mạng x3!',
+        'Hết mạng mà đồng đội còn mạng dự trữ: bấm Bắn+Nhảy cùng lúc để MƯỢN 1 MẠNG.',
+        'Cảm ứng chỉ chơi 1 người. P tạm dừng · M tắt tiếng · F toàn màn hình.'];
+      lines.forEach((l, i) => this.txt(W / 2, 132 + i * 27, l, 15.5, '#eaf6ff', false));
       this.drawMenu(this.items(), 492, 46, 20);
     } else {
       this.txt(W / 2, 96, 'CÀI ĐẶT', 38, '#ffd94d');
@@ -148,6 +154,33 @@ export class MenuScene extends Phaser.Scene {
     sfx(this, 'hit', .5); it.act();
   }
   private onKey(code: string) {
+    // mã bí mật kiểu Super C: Lên Lên Xuống Xuống Trái Phải Trái Phải Bắn Nhảy
+    if (this.mode === 'title') {
+      const norm = code === 'ArrowUp' || code === 'KeyW' ? 'U'
+        : code === 'ArrowDown' || code === 'KeyS' ? 'D'
+        : code === 'ArrowLeft' || code === 'KeyA' ? 'L'
+        : code === 'ArrowRight' || code === 'KeyD' ? 'R'
+        : code === 'KeyJ' || code === 'KeyZ' ? 'B'
+        : code === 'KeyK' || code === 'Space' ? 'A' : '';
+      const SEQ = 'UUDDLRLRBA';
+      if (norm) {
+        const trial = [...this.codeBuf, norm].join('');
+        if (SEQ.startsWith(trial)) {
+          this.codeBuf.push(norm);
+          if (trial === SEQ && !this.secret10) {
+            this.secret10 = true; this.sel = 0;
+            sfx(this, 'extra');
+            this.draw();
+            const t = this.add.text(W / 2, 196, '★ MÃ BÍ MẬT: 10 MẠNG! ★', {
+              fontFamily: 'Arial', fontSize: '24px', color: '#ffe27a',
+              fontStyle: 'bold' }).setOrigin(.5).setDepth(20)
+              .setShadow(2, 2, 'rgba(0,0,0,.7)', 0, true, true);
+            this.tweens.add({ targets: t, scale: 1.15, duration: 300, yoyo: true });
+          }
+          if (this.codeBuf.length >= 2) return;   // đang nhập mã: không điều hướng menu
+        } else this.codeBuf = norm === 'U' ? ['U'] : [];
+      }
+    }
     const items = this.items();
     if (code === 'ArrowUp' || code === 'KeyW') {
       this.sel = (this.sel - 1 + items.length) % items.length; this.draw();
@@ -157,7 +190,7 @@ export class MenuScene extends Phaser.Scene {
     else if (code === 'Escape' && this.mode !== 'title') this.goto('title');
     else if (['ArrowLeft', 'ArrowRight', 'KeyA', 'KeyD'].includes(code)) {
       const it = items[this.sel];
-      if (it && /ĐỘ KHÓ|ÂM THANH|NHẠC|NÚT/.test(it.label)) this.activate();
+      if (it && /ĐỘ KHÓ|ÂM THANH|NHẠC|NÚT|NGƯỜI CHƠI/.test(it.label)) this.activate();
     }
   }
 }

@@ -1,5 +1,5 @@
 /** Trạng thái cảm ứng dùng chung: D-pad 8 hướng + nút BẮN/NHẢY đa điểm chạm. */
-export const touch = { x: 0, y: 0, shoot: false, jump: false, used: false };
+export const touch = { x: 0, y: 0, shoot: false, jump: false, lock: false, used: false };
 export function bindTouch(onFirstTouch: () => void) {
   const dpad = document.getElementById('dpad')!;
   const knob = document.getElementById('dpadKnob')!;
@@ -31,6 +31,8 @@ export function bindTouch(onFirstTouch: () => void) {
   };
   btn('btnShoot', v => touch.shoot = v);
   btn('btnJump', v => touch.jump = v);
+  const lockEl = document.getElementById('btnLock');
+  if (lockEl) btn('btnLock', v => touch.lock = v);
   addEventListener('pointerdown', e => {
     if (e.pointerType === 'touch') { document.body.classList.add('touch'); touch.used = true; }
   }, { passive: true });

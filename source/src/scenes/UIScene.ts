@@ -2,9 +2,11 @@ import Phaser from 'phaser';
 import { W, STAGES } from '../config/game';
 import { save } from '../config/save';
 
+export interface HudPlayer { score: number; lives: number; hp: number;
+  weapon: string; weaponLv: number; rapid: boolean }
 export interface HudData {
-  score: number; lives: number; hp: number; showHp: boolean; stage: number;
-  weapon: string; rapid: boolean; bossHp: number; bossMax: number; msg: string;
+  players: HudPlayer[]; showHp: boolean; stage: number; hyper: number;
+  bossHp: number; bossMax: number; msg: string;
 }
 
 export class UIScene extends Phaser.Scene {
@@ -12,6 +14,8 @@ export class UIScene extends Phaser.Scene {
   private highT!: Phaser.GameObjects.Text;
   private stageT!: Phaser.GameObjects.Text;
   private livesT!: Phaser.GameObjects.Text;
+  private p2T!: Phaser.GameObjects.Text;
+  private hyperT!: Phaser.GameObjects.Text;
   private hpT!: Phaser.GameObjects.Text;
   private weaponT!: Phaser.GameObjects.Text;
   private msgT!: Phaser.GameObjects.Text;
@@ -39,20 +43,31 @@ export class UIScene extends Phaser.Scene {
     this.weaponT = this.add.text(W - 52, 19, '', st(14, '#ffd94d')).setOrigin(.5);
     this.bossGfx = this.add.graphics();
     this.bossT = this.add.text(W / 2, 74, '', st(14, '#ffb3ba')).setOrigin(.5);
+    this.p2T = this.add.text(W - 118, 19, '', st(15, '#e3b8ff')).setOrigin(1, .5);
+    this.hyperT = this.add.text(14, 52, '', st(15, '#8cdcff')).setOrigin(0, .5)
+      .setShadow(2, 2, 'rgba(0,0,0,.6)', 0, true, true);
     this.msgT = this.add.text(W / 2, 118, '', st(26, '#ffe27a')).setOrigin(.5)
       .setShadow(2, 2, 'rgba(0,0,0,.6)', 0, true, true);
     this.game.events.on('hud', this.onHud, this);
     this.events.once('shutdown', () => this.game.events.off('hud', this.onHud, this));
   }
   private onHud(d: HudData) {
-    this.scoreT.setText('ĐIỂM ' + String(d.score).padStart(6, '0'));
-    this.highT.setText('CAO ' + String(Math.max(save.high, d.score)).padStart(6, '0'));
+    const p1 = d.players[0], p2 = d.players[1];
+    const wlabel = (pl: HudPlayer) => pl.weapon
+      ? pl.weapon + (pl.weaponLv > 1 ? '★' : '') + (pl.rapid ? 'R' : '')
+      : pl.rapid ? 'R' : 'THƯỜNG';
+    this.scoreT.setText('1P ' + String(p1.score).padStart(6, '0'));
+    this.highT.setText('CAO ' + String(Math.max(save.high,
+      ...d.players.map(v => v.score))).padStart(6, '0'));
     this.stageT.setText(STAGES[d.stage].name);
-    this.hpT.setText(d.showHp ? '♥'.repeat(Math.max(0, d.hp)) : '');
-    this.lifeIcons.forEach((ic, i) => ic.setVisible(i < Math.min(d.lives, 5)));
-    this.livesT.setText('×' + d.lives);
-    this.weaponT.setText(d.weapon ? d.weapon + (d.rapid ? 'R' : '')
-      : d.rapid ? 'R' : 'THƯỜNG');
+    this.hpT.setText(d.showHp ? '♥'.repeat(Math.max(0, p1.hp)) : '');
+    this.lifeIcons.forEach((ic, i) => ic.setVisible(i < Math.min(p1.lives, 5)));
+    this.livesT.setText('×' + p1.lives);
+    this.weaponT.setText(wlabel(p1));
+    this.p2T.setText(p2 ? '2P ' + String(p2.score).padStart(6, '0') +
+      ' ×' + p2.lives + ' ' + wlabel(p2) : '');
+    this.weaponT.setVisible(!p2);
+    this.hyperT.setText('💣 HYPER ×' + d.hyper);
     this.msgT.setText(d.msg);
     const g = this.bossGfx; g.clear();
     if (d.bossMax > 0 && d.bossHp > 0) {

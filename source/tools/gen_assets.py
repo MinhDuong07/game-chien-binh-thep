@@ -751,4 +751,421 @@ def music(name, root, bpm=152):
 
 music("music.wav", 110)
 music("music2.wav", 87.3, 164)
+
+# ---------------------------------------------------------------- v3: top-down + boss mới + bẫy
+# Gốc toạ độ xoay: trục x = hướng tiến (forward), trục y = sang bên (side).
+def _rot(cx, cy, x, y, ang):
+    ca, sa = math.cos(ang), math.sin(ang)
+    return (cx + x*ca - y*sa, cy + x*sa + y*ca)
+
+def _rpoly(p, cx, cy, pts, ang, c):
+    p.poly([_rot(cx, cy, x, y, ang) for x, y in pts], c)
+
+def _rrect(p, cx, cy, x1, y1, x2, y2, ang, c):
+    _rpoly(p, cx, cy, [(x1, y1), (x2, y1), (x2, y2), (x1, y2)], ang, c)
+
+def _rellipse(p, cx, cy, ox, oy, rx, ry, ang, c):
+    pts = []
+    for i in range(28):
+        a = i * 6.2832 / 28
+        pts.append((ox + math.cos(a)*rx, oy + math.sin(a)*ry))
+    _rpoly(p, cx, cy, pts, ang, c)
+
+def _rline(p, cx, cy, pts, ang, c, w=3):
+    p.line([_rot(cx, cy, x, y, ang) for x, y in pts], c, w)
+
+def _glow_core(p, cx, cy, r, outer="#ff3c46", mid="#ff7a4a", inner="#ffe27a"):
+    p.e(cx, cy, r*1.55, r*1.55, C(outer, 65))
+    p.e(cx, cy, r*1.22, r*1.22, C(outer, 130))
+    p.e(cx, cy, r, r, C(outer))
+    p.e(cx, cy, r*.72, r*.72, C(mid))
+    p.e(cx, cy, r*.44, r*.44, C(inner))
+    p.e(cx-r*.28, cy-r*.3, r*.24, r*.3, C("#ffffff", 240))
+    p.d.ellipse([cx-r, cy-r, cx+r, cy+r], outline=C("#7a1020"), width=max(2, int(r*.14)))
+
+def td_soldier_sheet(name, suit, suit_d, suit_l, band, pack):
+    """8 khung 56x56, hướng: phải, dưới-phải, dưới, dưới-trái, trái,
+    trên-trái, trên, trên-phải (góc màn hình 0,45,...,315 độ)."""
+    sheet = P(56*8, 56)
+    for f in range(8):
+        ang = math.radians(f*45)
+        p = P(56, 56); cx = cy = 28
+        p.e(cx, cy+3, 19, 15, C("#000000", 70))                    # bóng
+        for sgn in (-1, 1):                                        # chân + giày
+            _rline(p, cx, cy, [(-4, sgn*6), (-12, sgn*10)], ang, C("#10150f"), 10)
+            _rline(p, cx, cy, [(-4, sgn*6), (-12, sgn*10)], ang, suit_d, 7)
+            _rrect(p, cx, cy, -19, sgn*10-4, -9, sgn*10+4, ang, C("#1c1c1c"))
+            _rrect(p, cx, cy, -19, sgn*10-4, -15, sgn*10+4, ang, C("#4a4a4a"))
+        _rellipse(p, cx, cy, -13, 0, 8, 11, ang, C("#10150f"))     # ba lô sau lưng
+        _rellipse(p, cx, cy, -13, 0, 7, 10, ang, pack)
+        _rellipse(p, cx, cy, -15, 0, 4, 7, ang, shade(pack, 1.3))
+        _rrect(p, cx, cy, -18, -4, -12, 4, ang, shade(pack, .65))
+        _rellipse(p, cx, cy, 0, 0, 14, 16, ang, C("#10150f"))      # viền thân
+        _rellipse(p, cx, cy, 0, 0, 13, 15, ang, suit)              # áo giáp
+        _rellipse(p, cx, cy, 3, 0, 9, 11, ang, suit_l)
+        _rrect(p, cx, cy, -6, -13, -2, 13, ang, shade(suit, .55))  # dây đai
+        _rrect(p, cx, cy, -6, -3, -2, 3, ang, C("#c8a24a"))
+        for sgn in (-1, 1):                                        # đệm vai + tay
+            _rellipse(p, cx, cy, 4, sgn*13, 7, 6, ang, suit_l)
+            _rellipse(p, cx, cy, 5, sgn*14, 4, 3, ang, shade(suit_l, 1.4))
+            _rline(p, cx, cy, [(5, sgn*12), (14, sgn*6)], ang, C("#10150f"), 10)
+            _rline(p, cx, cy, [(5, sgn*12), (14, sgn*6)], ang, SKIN if sgn > 0 else SKIN_D, 7)
+        # súng chỉ đúng hướng tiến, lệch sang bên phải thân
+        _rrect(p, cx, cy, 7, 1, 22, 9, ang, C("#101216"))
+        _rrect(p, cx, cy, 8, 2, 22, 8, ang, C("#26292e"))
+        _rrect(p, cx, cy, 8, 2, 22, 5, ang, C("#5d6672"))
+        _rrect(p, cx, cy, 21, 3, 27, 8, ang, C("#17191d"))         # nòng
+        _rrect(p, cx, cy, 25, 2, 27, 9, ang, C("#454b54"))         # đầu nòng
+        _rrect(p, cx, cy, 13, 8, 18, 13, ang, C("#1c1f24"))        # hộp đạn
+        _rrect(p, cx, cy, 11, 0, 17, 3, ang, C("#33383f"))         # ống ngắm
+        hx, hy = _rot(cx, cy, 14, 1, ang); p.e(hx, hy, 2, 2, C("#6ef3ff"))
+        # đầu/mũ nhìn từ trên: mặt lộ phía trước, mũ + băng đô phía sau
+        _rellipse(p, cx, cy, 4, 0, 8, 8, ang, C("#10150f"))
+        _rellipse(p, cx, cy, 4, 0, 7, 7, ang, suit_d)              # mũ nhìn từ trên
+        _rellipse(p, cx, cy, 2, -2, 4, 4, ang, suit_l)             # sáng mũ
+        _rrect(p, cx, cy, 8, -5, 11, 5, ang, SKIN)                 # mặt lộ phía trước
+        _rrect(p, cx, cy, -3, -7, 0, 7, ang, band)                 # băng đô
+        _rrect(p, cx, cy, -3, -7, -2, 7, ang, shade(band, 1.5))
+        _rpoly(p, cx, cy, [(-3, 3), (-11, 8), (-9, 11), (-3, 7)], ang, band)  # đuôi băng
+        sheet.img.alpha_composite(p.img, (f*56, 0))
+    save(sheet.img, name)
+
+td_soldier_sheet("td_player.png", C("#1f7a6d"), C("#14473f"), C("#2fa08c"), C("#d63031"), C("#5a6e3a"))
+td_soldier_sheet("td_runner.png", C("#6d7a2b"), C("#4c571e"), C("#93a63e"), C("#c84a3a"), C("#6e5a2e"))
+td_soldier_sheet("td_shooter.png", C("#2b4a8a"), C("#1a2f5c"), C("#3f6ab8"), C("#22262e"), C("#37455e"))
+
+def td_turret():
+    p = P(64, 64)
+    p.e(32, 36, 27, 24, C("#000000", 70))
+    p.d.ellipse([5, 7, 59, 57], fill=C("#2c3850"))                 # đế tròn
+    p.d.ellipse([8, 10, 56, 54], fill=C("#4a5468"))
+    p.d.ellipse([12, 13, 52, 50], fill=C("#67758c"))
+    for k in range(8):                                             # bu lông quanh đế
+        a = k*6.2832/8 + .39
+        p.e(32+math.cos(a)*21, 32+math.sin(a)*19, 3, 3, C("#2c3850"))
+        p.e(31+math.cos(a)*21, 31+math.sin(a)*19, 1, 1, C("#aab6c8"))
+    for k in range(4): p.r(14+k*10, 14, 6, 5, C("#2c3850", 170))   # khe tản nhiệt
+    p.e(32, 30, 17, 16, C("#67758c")); p.e(26, 24, 10, 8, C("#8d99ae"))  # tháp pháo
+    p.e(32, 30, 11, 10, C("#4a5468"))
+    p.r(26, 34, 12, 26, C("#101216"))                              # nòng xuống (vẽ trên tháp)
+    p.r(27, 34, 10, 26, C("#26292e")); p.r(27, 34, 4, 26, C("#5d6672"))
+    p.r(25, 54, 14, 9, C("#14161a")); p.r(25, 54, 14, 3, C("#454b54"))
+    for k in range(3): p.r(29, 40+k*6, 6, 3, C("#101216"))
+    p.e(32, 29, 7, 7, C("#ff5a5a")); p.e(30, 27, 2, 2, C("#ffd9d9"))     # mắt cảm biến
+    p.line([(16, 44), (10, 54)], C("#c8a24a"), 4)
+    p.e(48, 18, 4, 4, C("#ffb347")); p.r(46, 20, 4, 6, C("#2c3850"))
+    save(p.img, "td_turret.png")
+
+def _tracks(p, x, y, w, h):
+    p.r(x, y, w, h, C("#22262e")); p.r(x, y, 4, h, C("#454b54")); p.r(x+w-4, y, 4, h, C("#14161a"))
+    for ty in range(y+4, y+h-3, 9):
+        p.r(x+2, ty, w-4, 4, C("#3a4048")); p.r(x+2, ty, w-4, 1, C("#5d6672"))
+    for ty in range(y+10, y+h-6, 18):
+        p.e(x+w/2, ty, w*.28, w*.28, C("#2c333e")); p.e(x+w/2, ty, 2, 2, C("#8d99ae"))
+
+def td_tank():
+    p = P(96, 80)
+    p.e(48, 43, 45, 35, C("#000000", 70))
+    _tracks(p, 5, 6, 20, 68); _tracks(p, 71, 6, 20, 68)
+    p.poly([(24, 8), (72, 8), (78, 34), (74, 72), (22, 72), (18, 34)], C("#4c571e"))
+    p.poly([(27, 11), (69, 11), (73, 34), (70, 69), (26, 69), (23, 34)], C("#6d7a2b"))
+    p.poly([(26, 56), (70, 56), (70, 69), (26, 69)], C("#93a63e"))  # giáp trước (dưới)
+    p.r(28, 14, 40, 8, C("#4c571e"))                                # khoang động cơ
+    for k in range(5): p.r(31+k*8, 16, 5, 4, C("#2c3a20"))
+    p.speckle(28, 26, 40, 40, [C("#5d6b26"), C("#7d8f34")], 46, 2)
+    p.e(48, 38, 21, 19, C("#5d6b26")); p.e(41, 31, 12, 9, C("#93a63e"))  # tháp pháo
+    p.e(48, 38, 13, 11, C("#6d7a2b"))
+    p.r(43, 40, 11, 36, C("#101216"))                              # nòng xuống (vẽ trên tháp)
+    p.r(44, 40, 9, 36, C("#26292e")); p.r(44, 40, 3, 36, C("#5d6672"))
+    p.r(42, 70, 13, 9, C("#14161a")); p.r(42, 70, 13, 3, C("#454b54"))
+    p.e(42, 34, 6, 6, C("#4c571e")); p.e(42, 34, 3, 3, C("#2c3a20"))    # nắp hầm
+    p.r(52, 28, 9, 6, C("#37455e")); p.e(56, 31, 2, 2, C("#6ef3ff"))    # kính ngắm
+    p.e(31, 64, 4, 4, C("#ffd97a")); p.e(65, 64, 4, 4, C("#ffd97a"))    # đèn
+    p.r(30, 47, 8, 12, C("#c84a3a")); p.r(58, 47, 8, 12, C("#c84a3a"))  # dấu hiệu
+    save(p.img, "td_tank.png")
+
+def td_hopper():
+    p = P(56, 56)
+    p.e(28, 31, 24, 20, C("#000000", 70))
+    for sgn in (-1, 1):                                            # chân nhảy hai bên
+        p.limb(28+sgn*15, 22, 28+sgn*25, 34, 8, C("#2e7d43"))
+        p.limb(28+sgn*25, 34, 28+sgn*20, 47, 7, C("#2e7d43"))
+        for k in range(3):
+            p.poly([(28+sgn*(14+k*5), 50), (28+sgn*(17+k*5), 55), (28+sgn*(20+k*5), 50)], C("#c9ffd9"))
+    for k in range(7):                                             # gai quanh lưng
+        a = math.radians(200 + k*23)
+        bx, by = 28+math.cos(a)*19, 27+math.sin(a)*17
+        p.poly([(bx-4, by), (28+math.cos(a)*27, 27+math.sin(a)*25), (bx+4, by)], C("#2e7d43"))
+    p.e(28, 28, 21, 20, C("#59c46a")); p.e(21, 20, 12, 10, C("#7ed492"))
+    p.e(28, 38, 13, 9, C("#49a05e"))
+    p.speckle(13, 14, 30, 26, [C("#49a05e"), C("#7ed492"), C("#2e7d43")], 34, 2)
+    for ex in (19, 37):                                            # mắt phía trước (dưới)
+        p.e(ex, 40, 7, 7, C("#ffffff")); p.e(ex, 42, 4, 4, C("#c2183f")); p.e(ex+1, 40, 1, 1, C("#ffffff"))
+    p.d.arc([19, 40, 37, 54], 15, 165, fill=C("#1e5c2e"), width=3)  # miệng
+    for k in range(4):
+        p.poly([(21+k*4, 48), (23+k*4, 53), (25+k*4, 48)], C("#ffffff"))
+    p.e(28, 24, 5, 5, C("#7dff9a", 210)); p.e(28, 24, 2, 2, C("#eaffea"))
+    save(p.img, "td_hopper.png")
+
+def td_spitter():
+    p = P(64, 64)
+    p.e(32, 35, 27, 24, C("#000000", 70))
+    for k in range(6):                                             # xúc tu/chân quanh thân
+        a = math.radians(k*60 + 25)
+        x1, y1 = 32+math.cos(a)*17, 31+math.sin(a)*16
+        x2, y2 = 32+math.cos(a)*29, 31+math.sin(a)*28
+        p.limb(x1, y1, x2, y2, 8, C("#5e2b96")); p.e(x2, y2, 4, 4, C("#7d3fa0"))
+    for k in range(8):                                             # gai lưng
+        a = math.radians(185 + k*24)
+        bx, by = 32+math.cos(a)*20, 30+math.sin(a)*19
+        p.poly([(bx-4, by), (32+math.cos(a)*30, 30+math.sin(a)*28), (bx+4, by)], C("#5e2b96"))
+    p.e(32, 31, 23, 22, C("#8a4fd0")); p.e(24, 22, 13, 11, C("#a678e8"))
+    p.e(32, 42, 15, 11, C("#7d3fa0"))
+    p.speckle(15, 15, 34, 32, [C("#7d3fa0"), C("#a678e8")], 40, 2)
+    for px, py in [(18, 24), (46, 24), (22, 40), (42, 40)]:        # túi độc phát sáng
+        p.e(px, py, 6, 6, C("#7dff9a", 90)); p.e(px, py, 4, 4, C("#59d98a")); p.e(px-1, py-1, 1, 1, C("#c9ffd9"))
+    for ex in (23, 41):                                            # mắt
+        p.e(ex, 38, 6, 6, C("#7dff9a")); p.e(ex, 40, 3, 3, C("#12351e"))
+    p.poly([(26, 44), (38, 44), (35, 60), (29, 60)], C("#5e2b96"))  # vòi phun xuống
+    p.e(32, 58, 6, 5, C("#c2183f")); p.e(32, 58, 3, 3, C("#7a1020"))
+    p.e(32, 59, 2, 2, C("#7dff9a"))
+    save(p.img, "td_spitter.png")
+
+td_turret(); td_tank(); td_hopper(); td_spitter()
+
+def td_floors_walls():
+    # sàn căn cứ kim loại 128x128, lát lặp được (panel 64, chi tiết trong ô)
+    p = P(128, 128)
+    p.r(0, 0, 128, 128, C("#3a4152"))
+    for gy in range(2):
+        for gx in range(2):
+            x, y = gx*64, gy*64
+            base = C("#46536b") if (gx+gy) % 2 else C("#3f4c63")
+            p.r(x+2, y+2, 60, 60, base)
+            p.r(x+2, y+2, 60, 5, shade(base, 1.3)); p.r(x+2, y+57, 60, 5, shade(base, .65))
+            p.r(x+10, y+12, 44, 40, shade(base, .85))
+            p.r(x+10, y+12, 44, 4, shade(base, 1.18))
+            for rx, ry in [(7, 7), (57, 7), (7, 57), (57, 57)]:
+                p.e(x+rx, y+ry, 3, 3, C("#222e42")); p.e(x+rx-1, y+ry-1, 1, 1, C("#aab6c8"))
+            for k in range(3): p.r(x+18, y+24+k*9, 28, 4, C("#2a3549", 180))  # khe gió
+    p.r(0, 0, 128, 3, C("#222e42")); p.r(0, 64, 128, 3, C("#222e42"))
+    p.r(0, 0, 3, 128, C("#222e42")); p.r(64, 0, 3, 128, C("#222e42"))
+    p.speckle(8, 8, 112, 112, [C("#54687f"), C("#2a3549")], 90, 2)
+    save(p.img, "td_floor1.png")
+    # sàn tổ alien 128x128: mạch nối liền mép trái-phải/trên-dưới để lát lặp
+    p = P(128, 128)
+    p.r(0, 0, 128, 128, C("#33204a"))
+    for cx, cy, r in [(32, 32, 30), (96, 32, 30), (32, 96, 30), (96, 96, 30), (64, 64, 26)]:
+        p.e(cx, cy, r, r*.82, C("#3d2458")); p.e(cx-8, cy-8, r*.55, r*.42, C("#472a63"))
+    for yy in (32, 96):                                            # mạch ngang qua mép
+        p.line([(0, yy), (32, yy-9), (64, yy+6), (96, yy-7), (128, yy)], C("#be5ae6", 170), 5)
+        p.line([(0, yy), (32, yy-9), (64, yy+6), (96, yy-7), (128, yy)], C("#7d3fa0"), 2)
+    for xx in (32, 96):                                            # mạch dọc qua mép
+        p.line([(xx, 0), (xx-8, 32), (xx+7, 64), (xx-6, 96), (xx, 128)], C("#be5ae6", 150), 5)
+    for px, py in [(32, 32), (96, 32), (32, 96), (96, 96), (64, 64)]:  # túi trứng
+        p.e(px, py, 13, 16, C("#7dff9a", 70)); p.e(px, py, 9, 12, C("#59d98a", 200))
+        p.e(px-3, py-5, 3, 4, C("#c9ffd9"))
+    p.speckle(8, 8, 112, 112, [C("#472a63"), C("#52236e"), C("#7d3fa0")], 110, 3)
+    save(p.img, "td_floor4.png")
+    # tường kim loại 64x64 (kín ô)
+    p = P(64, 64)
+    p.r(0, 0, 64, 64, C("#2c3850")); p.r(3, 3, 58, 58, C("#4a5468"))
+    p.r(3, 3, 58, 9, C("#8d99ae")); p.r(3, 52, 58, 9, C("#222e42"))
+    p.r(3, 3, 8, 58, C("#67758c")); p.r(53, 3, 8, 58, C("#37455e"))
+    p.r(14, 15, 36, 34, C("#3c4a63")); p.r(14, 15, 36, 5, C("#54687f"))
+    for k in range(3): p.r(19, 26+k*8, 26, 4, C("#222e42"))
+    for rx, ry in [(8, 8), (56, 8), (8, 56), (56, 56)]:
+        p.e(rx, ry, 3, 3, C("#aab6c8")); p.e(rx, ry, 1, 1, C("#2c3850"))
+    for k in range(4):
+        p.poly([(4+k*16, 61), (12+k*16, 61), (8+k*16, 54), (0+k*16, 54)],
+               C("#e8b93a" if k % 2 else "#22262e"))
+    save(p.img, "td_wall1.png")
+    # tường tổ alien 64x64 (kín ô)
+    p = P(64, 64)
+    p.r(0, 0, 64, 64, C("#2c1145"))
+    p.e(32, 32, 31, 31, C("#52236e")); p.e(24, 23, 19, 17, C("#6d3496"))
+    p.e(42, 42, 16, 14, C("#3a1450"))
+    p.line([(0, 18), (22, 28), (42, 20), (64, 30)], C("#be5ae6", 180), 5)
+    p.line([(14, 64), (26, 40), (20, 16), (30, 0)], C("#be5ae6", 140), 4)
+    for px, py in [(20, 42), (46, 22), (38, 48)]:
+        p.e(px, py, 8, 10, C("#7dff9a", 80)); p.e(px, py, 5, 7, C("#59d98a")); p.e(px-2, py-3, 2, 2, C("#c9ffd9"))
+    for k in range(5):                                             # gai mép trên
+        p.poly([(4+k*13, 8), (10+k*13, 0), (16+k*13, 8)], C("#7d3fa0"))
+    p.speckle(6, 6, 52, 52, [C("#472a63"), C("#7d3fa0")], 46, 3)
+    save(p.img, "td_wall4.png")
+    # thùng hàng nhìn từ trên 56x56
+    p = P(56, 56)
+    p.r(4, 6, 48, 47, C("#000000", 80))
+    p.r(3, 3, 50, 50, C("#5a4030")); p.r(6, 6, 44, 44, C("#7a5638"))
+    for k in range(4):
+        p.r(6, 6+k*11, 44, 9, C("#8a6544" if k % 2 else "#7a5638"))
+        p.r(6, 6+k*11, 44, 3, C("#a67c52"))
+    p.line([(8, 8), (48, 48)], C("#4a3826"), 7); p.line([(48, 8), (8, 48)], C("#4a3826"), 7)
+    p.line([(8, 8), (48, 48)], C("#966f45"), 3); p.line([(48, 8), (8, 48)], C("#966f45"), 3)
+    p.r(3, 3, 50, 5, C("#966f45")); p.r(3, 48, 50, 5, C("#4a3826"))
+    p.r(3, 3, 5, 50, C("#845c36")); p.r(48, 3, 5, 50, C("#4a3826"))
+    for rx, ry in [(9, 9), (47, 9), (9, 47), (47, 47)]:
+        p.e(rx, ry, 3, 3, C("#2c1e10")); p.e(rx-1, ry-1, 1, 1, C("#c8a24a"))
+    p.e(28, 28, 8, 8, C("#d63031")); p.e(28, 28, 5, 5, C("#ffd94d"))  # dấu sơn giữa thùng
+    save(p.img, "td_crate.png")
+
+td_floors_walls()
+
+def td_boss_tank():
+    p = P(260, 200)
+    p.e(130, 106, 124, 88, C("#000000", 80))
+    _tracks(p, 12, 18, 44, 164); _tracks(p, 204, 18, 44, 164)
+    p.poly([(52, 16), (208, 16), (222, 70), (214, 184), (46, 184), (38, 70)], C("#37455e"))
+    p.poly([(58, 22), (202, 22), (213, 70), (206, 178), (54, 178), (47, 70)], C("#4a5468"))
+    p.poly([(54, 146), (206, 146), (206, 178), (54, 178)], C("#67758c"))  # giáp trước
+    for k in range(6):
+        px = 58 + k*25
+        p.poly([(px, 178), (px+13, 178), (px+6, 162), (px-7, 162)],
+               C("#e8b93a" if k % 2 else "#22262e"))
+    p.r(66, 30, 128, 24, C("#37455e"))                             # khoang động cơ
+    for k in range(6): p.r(73+k*21, 36, 14, 12, C("#1c2635"))
+    for gx in (74, 186):                                           # tháp pháo đôi, nòng xuống
+        p.e(gx, 96, 34, 31, C("#54687f")); p.e(gx-11, 85, 19, 14, C("#8d99ae"))
+        p.e(gx, 96, 22, 19, C("#46536b"))
+        p.r(gx-9, 100, 19, 74, C("#101216"))                       # nòng xuống (vẽ trên tháp)
+        p.r(gx-8, 100, 17, 74, C("#26292e")); p.r(gx-8, 100, 6, 74, C("#5d6672"))
+        p.r(gx-12, 166, 25, 16, C("#14161a")); p.r(gx-12, 166, 25, 5, C("#454b54"))
+        for k in range(3): p.r(gx-5, 120+k*16, 11, 5, C("#101216"))
+        p.e(gx-12, 88, 8, 8, C("#37455e")); p.e(gx-12, 88, 4, 4, C("#1c2635"))
+        p.e(gx+13, 108, 6, 6, C("#ff5a5a")); p.e(gx+11, 106, 2, 2, C("#ffd9d9"))
+    p.speckle(62, 60, 136, 112, [C("#3c4a63"), C("#5d6b82")], 130, 3)
+    for rx in range(66, 200, 22):
+        p.e(rx, 62, 3, 3, C("#aab6c8")); p.e(rx, 140, 3, 3, C("#2c3850"))
+    p.r(112, 58, 36, 14, C("#c84a3a")); p.r(112, 58, 36, 4, C("#ff7a7a"))  # dấu hiệu
+    _glow_core(p, 130, 104, 19)                                    # lõi yếu giữa thân
+    p.e(64, 168, 6, 6, C("#ffd97a")); p.e(196, 168, 6, 6, C("#ffd97a"))
+    save(p.img, "td_boss_tank.png")
+
+def td_boss_alien():
+    p = P(260, 220)
+    p.e(130, 116, 122, 94, C("#000000", 80))
+    for k in range(10):                                            # xúc tu quanh thân
+        a = math.radians(k*36 + 12)
+        x1, y1 = 130+math.cos(a)*72, 108+math.sin(a)*62
+        x2, y2 = 130+math.cos(a)*112, 108+math.sin(a)*96
+        xm, ym = 130+math.cos(a+.35)*98, 108+math.sin(a+.35)*84
+        p.line([(x1, y1), (xm, ym), (x2, y2)], C("#2c0f42"), 21)
+        p.line([(x1, y1), (xm, ym), (x2, y2)], C("#52236e"), 15)
+        for t in (.35, .6, .85):
+            p.e(x1+(x2-x1)*t, y1+(y2-y1)*t, 4, 4, C("#7dff9a", 210))
+        p.e(x2, y2, 8, 8, C("#7d3fa0"))
+    for k in range(12):                                            # gai lưng
+        a = math.radians(190 + k*15)
+        bx, by = 130+math.cos(a)*80, 106+math.sin(a)*68
+        p.poly([(bx-8, by), (130+math.cos(a)*104, 106+math.sin(a)*90), (bx+8, by)], C("#3a1450"))
+    p.e(130, 108, 92, 78, C("#52236e")); p.e(104, 82, 56, 44, C("#6d3496"))
+    p.e(130, 142, 62, 42, C("#472a63"))
+    p.speckle(58, 48, 144, 118, [C("#472a63"), C("#7d3fa0"), C("#8a4fd0")], 170, 3)
+    for k in range(4):                                             # mạch phát sáng
+        p.line([(56+k*10, 150-k*22), (96, 122-k*8), (118, 108)], C("#be5ae6", 160), 4)
+        p.line([(204-k*10, 150-k*22), (164, 122-k*8), (142, 108)], C("#be5ae6", 160), 4)
+    for px, py in [(72, 76), (188, 76), (66, 140), (194, 140)]:    # túi trứng
+        p.e(px, py, 17, 21, C("#7dff9a", 75)); p.e(px, py, 11, 15, C("#59d98a"))
+        p.e(px-4, py-6, 4, 5, C("#c9ffd9"))
+    for ex, ey, r in [(92, 66, 13), (168, 66, 13), (130, 50, 10)]:  # mắt
+        p.e(ex, ey, r, r, C("#7dff9a")); p.e(ex, ey+3, r*.5, r*.62, C("#12351e"))
+        p.e(ex-r*.3, ey-r*.3, 3, 3, C("#ffffff"))
+    p.d.arc([88, 140, 172, 196], 12, 168, fill=C("#2c0f42"), width=7)  # miệng dưới
+    for k in range(7):
+        tx = 96 + k*11
+        p.poly([(tx, 172), (tx+5, 188), (tx+10, 172)], C("#eaffea"))
+    _glow_core(p, 130, 108, 20)   # lõi yếu giữa thân
+    save(p.img, "td_boss_alien.png")
+
+td_boss_tank(); td_boss_alien()
+
+def boss_heli():
+    """Trực thăng tấn công nhìn ngang, mũi hướng trái, lõi sáng trái-giữa thân."""
+    p = P(280, 220)
+    p.line([(18, 34), (262, 22)], C("#22262e"), 7)                 # cánh quạt chính
+    p.line([(30, 52), (250, 62)], C("#37455e", 190), 5)
+    p.poly([(18, 34), (52, 30), (52, 40)], C("#454b54"))
+    p.poly([(262, 22), (228, 20), (228, 30)], C("#454b54"))
+    p.r(132, 34, 12, 34, C("#2c333e")); p.e(138, 38, 11, 9, C("#4a5468"))  # trục quạt
+    p.poly([(150, 92), (252, 78), (266, 88), (254, 100), (156, 116)], C("#4c571e"))  # đuôi
+    p.poly([(150, 92), (252, 78), (254, 88), (156, 104)], C("#6d7a2b"))
+    p.poly([(244, 82), (262, 44), (274, 46), (266, 96), (250, 100)], C("#5d6b26"))  # cánh đuôi
+    p.poly([(250, 98), (272, 118), (262, 128), (246, 108)], C("#4c571e"))
+    p.line([(258, 58), (258, 92)], C("#22262e"), 5)                # quạt đuôi
+    p.line([(246, 75), (270, 75)], C("#37455e", 200), 4)
+    p.e(258, 75, 6, 6, C("#2c333e")); p.e(258, 75, 3, 3, C("#c84a3a"))
+    p.r(196, 84, 34, 9, C("#c84a3a"))                              # dấu hiệu trên đuôi
+    # thân chính
+    p.poly([(34, 118), (52, 82), (96, 64), (150, 66), (172, 88), (168, 132),
+            (132, 154), (70, 154), (40, 140)], C("#4c571e"))
+    p.poly([(52, 82), (96, 64), (150, 66), (158, 84), (70, 92), (44, 108)], C("#6d7a2b"))
+    p.poly([(40, 140), (70, 154), (132, 154), (140, 140), (58, 134)], C("#37451a"))
+    p.r(104, 58, 58, 22, C("#5d6b26")); p.r(104, 58, 58, 7, C("#93a63e"))  # khoang động cơ
+    for k in range(4): p.r(112+k*13, 68, 8, 8, C("#2c3a20"))
+    p.poly([(48, 116), (58, 86), (92, 74), (104, 84), (100, 118), (66, 126)], C("#1c3a4a"))  # buồng lái
+    p.poly([(56, 108), (64, 88), (88, 80), (94, 90), (78, 108)], C("#57b6dd"))
+    p.poly([(60, 104), (68, 90), (78, 86), (70, 104)], C("#bfeaff"))
+    p.line([(100, 84), (100, 118)], C("#22262e"), 4)
+    p.e(82, 100, 7, 8, C("#2b2118")); p.r(74, 106, 16, 12, C("#1f7a6d"))   # phi công mờ sau kính
+    for k in range(3): p.line([(116+k*16, 88), (116+k*16, 140)], C("#37451a", 170), 3)
+    p.speckle(108, 92, 52, 44, [C("#5d6b26"), C("#7d8f34")], 44, 3)
+    # cánh phụ + cụm vũ khí hai bên thân
+    p.poly([(112, 118), (176, 106), (182, 118), (120, 134)], C("#5d6b26"))
+    p.poly([(112, 118), (176, 106), (178, 112), (118, 126)], C("#93a63e"))
+    p.r(128, 132, 52, 24, C("#37455e")); p.r(128, 132, 52, 7, C("#67758c"))  # cụm tên lửa
+    for k in range(3):
+        p.e(136, 140+k*7, 5, 4, C("#14161a")); p.e(136, 140+k*7, 2, 2, C("#c84a3a"))
+    p.r(84, 140, 40, 18, C("#2c333e")); p.r(84, 140, 40, 5, C("#54687f"))    # cụm súng
+    p.line([(86, 152), (34, 164)], C("#26292e"), 9)                # súng mũi hướng trái
+    p.line([(86, 150), (40, 161)], C("#454b54"), 3)
+    p.r(24, 158, 14, 12, C("#14161a"))
+    p.e(46, 128, 5, 5, C("#ffd97a")); p.e(46, 128, 2, 2, C("#fff7d6"))      # đèn mũi
+    # càng đáp
+    p.limb(78, 152, 66, 184, 7, C("#2c333e")); p.limb(140, 152, 152, 184, 7, C("#2c333e"))
+    p.line([(38, 190), (176, 190)], C("#22262e"), 8)
+    p.line([(38, 187), (176, 187)], C("#54687f"), 3)
+    _glow_core(p, 94, 130, 12)                                     # lõi yếu trái-giữa thân
+    save(p.img, "boss_heli.png")
+
+boss_heli()
+
+def v3_traps_pickup():
+    # cột lửa dọc 48x96: gốc lửa ở dưới, ngọn hướng lên
+    p = P(48, 96)
+    p.e(24, 90, 20, 6, C("#ff5a3c", 110))
+    p.poly([(6, 94), (10, 52), (4, 34), (16, 52), (20, 14), (26, 40), (34, 6),
+            (36, 44), (44, 30), (40, 62), (42, 94)], C("#ff5a3c", 215))
+    p.poly([(12, 94), (15, 58), (12, 42), (21, 56), (25, 26), (30, 52),
+            (37, 40), (35, 70), (36, 94)], C("#ff9a3d", 235))
+    p.poly([(17, 94), (20, 66), (24, 44), (29, 66), (31, 94)], C("#ffe27a"))
+    p.poly([(21, 94), (24, 72), (27, 94)], C("#fff7d6"))
+    for sx, sy in [(8, 70), (40, 78), (14, 30), (36, 22)]:
+        p.e(sx, sy, 3, 5, C("#ffb347", 220))
+    save(p.img, "flame.png")
+    # chông 64x32 trên đế kim loại
+    p = P(64, 32)
+    p.r(0, 24, 64, 8, C("#2c3850")); p.r(0, 24, 64, 3, C("#67758c"))
+    for k in range(4):
+        x = 3 + k*16
+        p.poly([(x, 26), (x+7, 2), (x+14, 26)], C("#8d99ae"))
+        p.poly([(x+7, 2), (x+14, 26), (x+7, 26)], C("#54687f"))
+        p.poly([(x+5, 14), (x+7, 2), (x+8, 14)], C("#d7e2f0"))
+        p.e(x+7, 28, 2, 2, C("#aab6c8"))
+    save(p.img, "spike.png")
+    # đạn hyper 40x40: đầu đạn có chữ H phát sáng
+    p = P(40, 40)
+    p.e(20, 20, 19, 19, C("#ffd94d", 70)); p.e(20, 20, 15, 15, C("#ffd94d", 60))
+    p.poly([(13, 30), (6, 38), (14, 38)], C("#c84a3a"))
+    p.poly([(27, 30), (34, 38), (26, 38)], C("#c84a3a"))
+    p.poly([(20, 2), (28, 12), (28, 34), (12, 34), (12, 12)], C("#e8edf2"))
+    p.poly([(20, 2), (28, 12), (28, 34), (20, 34)], C("#aab6c8"))
+    p.poly([(20, 2), (24, 9), (16, 9)], C("#d63031"))
+    p.r(12, 26, 16, 5, C("#d63031")); p.r(12, 26, 16, 2, C("#ff7a7a"))
+    p.r(15, 14, 4, 11, C("#ffd94d")); p.r(22, 14, 4, 11, C("#ffd94d"))  # chữ H
+    p.r(15, 18, 11, 4, C("#ffd94d"))
+    p.r(16, 15, 2, 9, C("#fff7d6")); p.r(23, 15, 2, 9, C("#fff7d6"))
+    save(p.img, "hyper.png")
+
+v3_traps_pickup()
+
 print("DONE")
