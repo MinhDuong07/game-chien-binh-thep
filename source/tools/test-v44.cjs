@@ -167,18 +167,18 @@ const R = {}; const errors = [];
   const bC = [R.ui.B.x + R.ui.B.w / 2, R.ui.B.y + R.ui.B.h / 2];
   const pauseC = [R.ui.pause.x + R.ui.pause.w / 2, R.ui.pause.y + R.ui.pause.h / 2];
   // chéo lên-phải
-  await touchPt('touchStart', [[dpadC[0] + 52, dpadC[1] - 52, 1]]);
+  await touchPt('touchStart', [[dpadC[0] + 38, dpadC[1] - 38, 1]]);
   await sleep(350);
   R.diag = await ph.evaluate(() => ({ dir: document.getElementById('dpad').dataset.dir,
     vx: __CBT.scene().debugState().vx }));
   await touchPt('touchEnd', []);
   // nằm: kéo xuống
-  await touchPt('touchStart', [[dpadC[0], dpadC[1] + 66, 1]]);
+  await touchPt('touchStart', [[dpadC[0], dpadC[1] + 48, 1]]);
   await sleep(500);
   R.prone = await ph.evaluate(() => ({ dir: document.getElementById('dpad').dataset.dir,
     prone: __CBT.scene().player.prone, dead: __CBT.scene().player.dead }));
   // xuống + B trên đất đặc = nhảy (không rớt chết)
-  await touchPt('touchStart', [[dpadC[0], dpadC[1] + 66, 1], [bC[0], bC[1], 2]]);
+  await touchPt('touchStart', [[dpadC[0], dpadC[1] + 48, 1], [bC[0], bC[1], 2]]);
   await sleep(250);
   R.downB = await ph.evaluate(() => ({ vy: __CBT.scene().debugState().vy,
     dead: __CBT.scene().player.dead }));
@@ -194,9 +194,9 @@ const R = {}; const errors = [];
   await ph.evaluate(() => { const s=__CBT.scene(); s.player.barrierUntil=s.time.now+999999; });
   let pauseOk = 0;
   for (let i = 0; i < 20; i++) {
-    await touchPt('touchStart', [[dpadC[0] + 62, dpadC[1], 1], [aC[0], aC[1], 2]]);
+    await touchPt('touchStart', [[dpadC[0] + 46, dpadC[1], 1], [aC[0], aC[1], 2]]);
     await sleep(90);
-    await touchPt('touchStart', [[dpadC[0] + 62, dpadC[1], 1], [aC[0], aC[1], 2],
+    await touchPt('touchStart', [[dpadC[0] + 46, dpadC[1], 1], [aC[0], aC[1], 2],
       [pauseC[0], pauseC[1], 3]]);
     await sleep(160);
     await touchPt('touchEnd', []);

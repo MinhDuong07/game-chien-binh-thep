@@ -14,7 +14,7 @@
 <link rel="icon" href="./assets/icon-192.png">
 <style>
   *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-  html,body{width:100%;height:100%;height:100dvh;overflow:hidden;background:#060d14;position:fixed;inset:0;
+  html,body{width:100%;height:100%;height:100dvh;overflow:hidden;background:#060d14;position:fixed;inset:0;-webkit-touch-callout:none;
     font-family:"Segoe UI",system-ui,Arial,sans-serif;
     -webkit-user-select:none;user-select:none;touch-action:none;overscroll-behavior:none}
   #game{position:fixed;inset:0}
@@ -26,33 +26,60 @@
     color:#ffe9a8;font-size:15px;font-weight:700;white-space:nowrap;z-index:9;
     text-shadow:0 1px 3px #000}
   @media (orientation:portrait) and (pointer:coarse){#rotateHint{display:block}}
-  #dpad{position:fixed;left:calc(10px + env(safe-area-inset-left));
-    bottom:calc(12px + env(safe-area-inset-bottom));
-    width:calc(150px*var(--ts,1));height:calc(150px*var(--ts,1));border-radius:50%;
-    background:rgba(255,255,255,.12);border:2px solid rgba(255,255,255,.4);
-    touch-action:none;z-index:5}
-  #dpad .arr{position:absolute;color:rgba(255,255,255,.55);
-    font-size:calc(20px*var(--ts,1));line-height:1;pointer-events:none;
+  /* D-pad chữ thập kiểu máy 4 nút (ảnh tham chiếu người chơi gửi) */
+  #dpad{position:fixed;left:calc(14px + env(safe-area-inset-left));
+    bottom:calc(14px + env(safe-area-inset-bottom));
+    width:calc(122px*var(--ts,1));height:calc(122px*var(--ts,1));
+    touch-action:none;z-index:5;opacity:.88}
+  #dpad .arm{position:absolute;background:rgba(235,240,245,.30);
+    border:2px solid rgba(255,255,255,.55);pointer-events:none}
+  #dpad .arm.v{left:50%;top:0;width:34%;height:100%;transform:translateX(-50%);
+    border-radius:12px}
+  #dpad .arm.h{top:50%;left:0;height:34%;width:100%;transform:translateY(-50%);
+    border-radius:12px}
+  #dpad .hub{position:absolute;left:50%;top:50%;width:30%;height:30%;
+    transform:translate(-50%,-50%);border-radius:50%;
+    background:rgba(40,48,56,.55);border:2px solid rgba(255,255,255,.5);
+    pointer-events:none}
+  #dpad .arr{position:absolute;color:rgba(20,28,36,.75);font-weight:900;
+    font-size:calc(15px*var(--ts,1));line-height:1;pointer-events:none;
     transform:translate(-50%,-50%)}
-  #dpadKnob{position:absolute;left:50%;top:50%;width:38%;height:38%;border-radius:50%;
-    transform:translate(-50%,-50%);background:rgba(255,255,255,.22);
-    border:2px solid rgba(255,255,255,.4);pointer-events:none}
-  .tbtn{position:fixed;border-radius:50%;border:2px solid rgba(255,255,255,.35);
-    color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center;
-    touch-action:none;z-index:5;letter-spacing:.5px}
-  .tbtn.on{filter:brightness(1.5)}
-  #btnShoot{right:calc(16px + env(safe-area-inset-right));bottom:calc(86px*var(--ts,1));
-    width:calc(92px*var(--ts,1));height:calc(92px*var(--ts,1));
-    font-size:calc(19px*var(--ts,1));background:rgba(214,48,49,.55)}
-  #btnJump{right:calc(112px*var(--ts,1));bottom:calc(14px + env(safe-area-inset-bottom));
-    width:calc(84px*var(--ts,1));height:calc(84px*var(--ts,1));
-    font-size:calc(17px*var(--ts,1));background:rgba(39,116,199,.55)}
-  .sbtn{position:fixed;top:calc(44px + env(safe-area-inset-top));width:42px;height:42px;
+  #dpad[data-dir="u"] .arm.v,#dpad[data-dir="d"] .arm.v,
+  #dpad[data-dir="ul"] .arm,#dpad[data-dir="ur"] .arm,
+  #dpad[data-dir="dl"] .arm,#dpad[data-dir="dr"] .arm{
+    background:rgba(255,217,77,.55)}
+  #dpad[data-dir="l"] .arm.h,#dpad[data-dir="r"] .arm.h{
+    background:rgba(255,217,77,.55)}
+  #dpad .ring{position:absolute;inset:-13%;border-radius:50%;pointer-events:none;
+    border:2px solid rgba(160,225,255,.35);box-shadow:0 0 14px rgba(120,210,255,.35) inset}
+  #dpad .knob{position:absolute;left:50%;top:50%;width:26%;height:26%;border-radius:50%;
+    transform:translate(-50%,-50%);pointer-events:none;
+    background:radial-gradient(circle at 38% 34%,rgba(255,255,255,.75),rgba(70,85,98,.55));
+    border:2px solid rgba(255,255,255,.55)}
+  .tbtn{position:fixed;border-radius:50%;border:3px solid rgba(255,255,255,.65);
+    color:#fff;font-weight:900;display:flex;align-items:center;justify-content:center;
+    touch-action:none;z-index:5;box-shadow:0 0 0 5px rgba(140,220,255,.18)}
+  .tbtn.on{filter:brightness(1.55)}
+  /* A xanh dưới-trái = BẮN · B cam trên-phải = NHẢY/BOM (như ảnh tham chiếu) */
+  #btnShoot{right:calc(76px*var(--ts,1) + env(safe-area-inset-right));
+    bottom:calc(14px + env(safe-area-inset-bottom));
+    width:calc(54px*var(--ts,1));height:calc(54px*var(--ts,1));
+    font-size:calc(22px*var(--ts,1));background:rgba(30,110,220,.62)}
+  #btnJump{right:calc(14px + env(safe-area-inset-right));
+    bottom:calc(78px*var(--ts,1));
+    width:calc(54px*var(--ts,1));height:calc(54px*var(--ts,1));
+    font-size:calc(22px*var(--ts,1));background:rgba(240,130,20,.62)}
+  .sbtn{position:fixed;width:42px;height:42px;
     border-radius:10px;z-index:6;background:rgba(0,0,0,.45);
     border:1.5px solid rgba(255,255,255,.35);color:#fff;font-size:18px;font-weight:700;
     display:flex;align-items:center;justify-content:center;cursor:pointer}
-  #btnPause{right:calc(8px + env(safe-area-inset-right))}
-  #btnFull{right:calc(58px + env(safe-area-inset-right))}
+  /* tạm dừng nhỏ giữa trên cùng như ảnh tham chiếu */
+  #btnPause{left:50%;transform:translateX(-50%);
+    top:calc(6px + env(safe-area-inset-top));width:46px;height:38px;
+    background:rgba(245,245,245,.88);color:#c81e1e;border-color:rgba(0,0,0,.35)}
+  #btnFull{right:calc(8px + env(safe-area-inset-right));
+    top:calc(6px + env(safe-area-inset-top))}
+  body.playing #btnFull{display:none}  /* toàn màn hình chỉ ở menu/cài đặt */
   #toast{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);
     background:rgba(0,0,0,.75);color:#ffe9a8;padding:7px 16px;border-radius:20px;
     font-size:14px;z-index:9;opacity:0;transition:opacity .3s;pointer-events:none;
@@ -61,14 +88,13 @@
 </head>
 <body>
 <div id="game"></div>
-<div id="dpad" class="touchUI">
-  <span class="arr" style="left:50%;top:12%">▲</span><span class="arr" style="left:50%;top:88%">▼</span>
-  <span class="arr" style="left:12%;top:50%">◀</span><span class="arr" style="left:88%;top:50%">▶</span>
-  <div id="dpadKnob"></div>
+<div id="dpad" class="touchUI" data-dir="">
+  <div class="ring"></div><div class="arm v"></div><div class="arm h"></div><div class="hub"></div><div class="knob"></div>
+  <span class="arr" style="left:50%;top:14%">▲</span><span class="arr" style="left:50%;top:86%">▼</span>
+  <span class="arr" style="left:14%;top:50%">◀</span><span class="arr" style="left:86%;top:50%">▶</span>
 </div>
-<div id="btnShoot" class="tbtn touchUI">BẮN</div>
-<div id="btnJump" class="tbtn touchUI">NHẢY</div>
-<div id="btnLock" class="tbtn touchUI" style="right:calc(124px*var(--ts,1) + env(safe-area-inset-right));bottom:calc(106px*var(--ts,1));width:calc(58px*var(--ts,1));height:calc(58px*var(--ts,1));font-size:calc(11px*var(--ts,1));background:rgba(90,60,180,.55)">KHÓA NGẮM</div>
+<div id="btnShoot" class="tbtn touchUI" title="A · Bắn">A</div>
+<div id="btnJump" class="tbtn touchUI" title="B · Nhảy / Bom">B</div>
 <div id="btnFull" class="sbtn" title="Toàn màn hình (F)">⛶</div>
 <div id="btnPause" class="sbtn" title="Tạm dừng (P)">❚❚</div>
 <div id="rotateHint">↻ Xoay ngang máy để chơi tốt nhất</div>

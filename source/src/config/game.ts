@@ -1,5 +1,7 @@
 export const W = 960, H = 540, GY = 470;
-export const VERSION = 'v4.4 · Phaser Engine';
+export const VERSION = 'v4.5 · Phaser Engine';
+/** Zoom camera ra xa: thấy nhiều sân hơn, nhân vật nhỏ tương đối như ảnh tham chiếu */
+export const CAM_ZOOM = .78, CAM_ZOOM_TD = .86;
 
 export interface Diff { name: string; hp: number; lives: number; enemyFire: number;
   enemySpeed: number; maxAlive: number; desc: string }

@@ -10,10 +10,55 @@ export function resetTouch() {
   touch.shoot = false; touch.jump = false; touch.lock = false;
   document.querySelectorAll('.tbtn.on').forEach(el => el.classList.remove('on'));
   const dpad = document.getElementById('dpad');
-  if (dpad) dpad.dataset.dir = '';
+  if (dpad) { dpad.dataset.dir = '';
+    const knob = dpad.querySelector('.knob') as HTMLElement | null;
+    if (knob) { knob.style.left = '50%'; knob.style.top = '50%'; } }
+}
+
+/** Bố cục nút theo visualViewport thật (iOS Safari thanh địa chỉ co/giãn,
+ *  Samsung Internet thanh bên, notch): nút không bao giờ bị cắt mép.
+ *  position:fixed theo layout viewport là nguyên nhân nút B lòi khỏi màn. */
+export function layoutControls() {
+  const vv = window.visualViewport;
+  const w = vv ? vv.width : innerWidth, h = vv ? vv.height : innerHeight;
+  const ox = vv ? vv.offsetLeft : 0, oy = vv ? vv.offsetTop : 0;
+  const ts = parseFloat(getComputedStyle(document.documentElement)
+    .getPropertyValue('--ts')) || 1;
+  const game = document.getElementById('game');
+  if (game) { game.style.left = ox + 'px'; game.style.top = oy + 'px';
+    game.style.width = w + 'px'; game.style.height = h + 'px';
+    game.style.right = 'auto'; game.style.bottom = 'auto'; }
+  const place = (id: string, cx: number, cy: number, size?: number) => {
+    const el = document.getElementById(id); if (!el) return;
+    const ew = size ?? el.offsetWidth, eh = size ?? el.offsetHeight;
+    const x = Math.min(Math.max(ox + 4, ox + cx - ew / 2), ox + w - ew - 4);
+    const y = Math.min(Math.max(oy + 4, oy + cy - eh / 2), oy + h - eh - 4);
+    el.style.left = x + 'px'; el.style.top = y + 'px';
+    el.style.right = 'auto'; el.style.bottom = 'auto';
+    if (size) { el.style.width = size + 'px'; el.style.height = size + 'px'; }
+  };
+  const dpad = 122 * ts, btn = 54 * ts;
+  place('dpad', 14 + dpad / 2, h - 12 - dpad / 2, dpad);
+  place('btnShoot', w - 82 * ts, h - 42 * ts, btn);   // A xanh dưới-trái
+  place('btnJump', w - 40 * ts, h - 98 * ts, btn);    // B cam trên-phải
+  const pause = document.getElementById('btnPause');
+  if (pause) { pause.style.left = (ox + w / 2) + 'px';
+    pause.style.top = (oy + 6) + 'px'; }
+  place('btnFull', w - 29, 27);
+  const hint = document.getElementById('rotateHint');
+  if (hint) hint.style.top = (oy + 6) + 'px';
 }
 
 export function bindTouch(onFirstTouch: () => void) {
+  layoutControls();
+  let layoutTimer = 0;
+  const relayout = () => { layoutControls();
+    clearTimeout(layoutTimer);
+    layoutTimer = window.setTimeout(layoutControls, 120); };
+  addEventListener('resize', relayout);
+  addEventListener('orientationchange', relayout);
+  window.visualViewport?.addEventListener('resize', relayout);
+  window.visualViewport?.addEventListener('scroll', relayout);
   const dpad = document.getElementById('dpad')!;
   let dpadId: number | null = null;
   const move = (e: PointerEvent) => {
@@ -23,7 +68,11 @@ export function bindTouch(onFirstTouch: () => void) {
     const m = Math.hypot(dx, dy);
     if (m > 1) { dx /= m; dy /= m; }
     touch.rawX = dx; touch.rawY = dy;
-    if (m < .22) { touch.x = 0; touch.y = 0; dpad.dataset.dir = ''; return; }
+    // núm trượt theo ngón quanh tâm 360° như cần analog ảnh tham chiếu
+    const knob = dpad.querySelector('.knob') as HTMLElement | null;
+    if (knob) { knob.style.left = (50 + dx * 34) + '%';
+      knob.style.top = (50 + dy * 34) + '%'; }
+    if (m < .18) { touch.x = 0; touch.y = 0; dpad.dataset.dir = ''; return; }
     // chia 8 cung 45°: trượt ngón quanh tâm là đổi hướng/chéo mượt
     const sector = Math.round(Math.atan2(dy, dx) / (Math.PI / 4));
     const dirs: [number, number, string][] = [
@@ -37,9 +86,11 @@ export function bindTouch(onFirstTouch: () => void) {
     try { dpad.setPointerCapture(e.pointerId); } catch { /* noop */ }
     move(e); });
   dpad.addEventListener('pointermove', e => { if (e.pointerId === dpadId) move(e); });
+  addEventListener('pointermove', e => {
+    if (dpadId !== null && e.pointerId === dpadId) move(e); }, { passive: false });
   const end = (e: PointerEvent) => { if (e.pointerId === dpadId) {
     dpadId = null; touch.x = 0; touch.y = 0; touch.rawX = 0; touch.rawY = 0;
-    dpad.dataset.dir = ''; } };
+    dpad.dataset.dir = ''; resetTouch(); } };
   dpad.addEventListener('pointerup', end); dpad.addEventListener('pointercancel', end);
   dpad.addEventListener('lostpointercapture', () => {
     dpadId = null; touch.x = 0; touch.y = 0; touch.rawX = 0; touch.rawY = 0;
@@ -53,6 +104,11 @@ export function bindTouch(onFirstTouch: () => void) {
     el.addEventListener('pointerup', off); el.addEventListener('pointercancel', off);
     el.addEventListener('lostpointercapture', off);
   };
+  for (const id of ['dpad', 'btnShoot', 'btnJump', 'btnPause', 'btnFull']) {
+    const el = document.getElementById(id);
+    el?.addEventListener('touchstart', e => e.preventDefault(), { passive: false });
+    el?.addEventListener('touchmove', e => e.preventDefault(), { passive: false });
+  }
   btn('btnShoot', v => touch.shoot = v);   // nút A
   btn('btnJump', v => touch.jump = v);     // nút B
   addEventListener('pointerdown', e => {

@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { W, H, GY, STAGES, DIFFS, WEAPONS, ESTATS, BOSSES, buildStage, BuiltStage } from '../config/game';
+import { W, H, GY, CAM_ZOOM, CAM_ZOOM_TD, STAGES, DIFFS, WEAPONS, ESTATS, BOSSES, buildStage, BuiltStage } from '../config/game';
 import { save, persist } from '../config/save';
 import { touch, toast, resetTouch } from '../config/touch';
 import { sfx, startMusic, stopMusic } from '../config/audio';
@@ -79,6 +79,13 @@ export class GameScene extends Phaser.Scene {
   debugFire = false; debugMove = 0; debugJump = false; debugFire2 = false; debugMove2 = 0;
 
   constructor() { super('Game'); }
+  /** khung nhìn thật khi zoom ra xa (rộng hơn 960) */
+  private zoom() { return this.topDown ? CAM_ZOOM_TD : CAM_ZOOM; }
+  private viewW() { return W / this.zoom(); }
+  private viewH() { return H / this.zoom(); }
+  private viewLeft() { return this.cameras.main.scrollX - (this.viewW() - W) / 2; }
+  private viewRight() { return this.viewLeft() + this.viewW(); }
+  private viewTop() { return this.cameras.main.scrollY - (this.viewH() - H) / 2; }
 
   create(data: { stage: number }) {
     this.stage = data.stage ?? 0;
@@ -101,17 +108,18 @@ export class GameScene extends Phaser.Scene {
     document.body.classList.add('playing');
 
     if (this.topDown) {
-      this.far = this.add.tileSprite(0, 0, W, this.built.len,
+      this.far = this.add.tileSprite(-140, 0, W + 280, this.built.len,
         this.stage === 1 ? 'td_floor1' : 'td_floor4').setOrigin(0).setDepth(-3);
       this.mid = this.far;
     } else {
-      this.far = this.add.tileSprite(0, 0, W, H, 'bg' + theme + '_far')
-        .setOrigin(0).setScrollFactor(0).setDepth(-3);
-      this.mid = this.add.tileSprite(0, 0, W, H, 'bg' + theme + '_mid')
-        .setOrigin(0).setScrollFactor(0).setDepth(-2);
+      const vw = this.viewW(), vh = this.viewH();
+      this.far = this.add.tileSprite(W / 2, H / 2, vw + 40, vh + 40, 'bg' + theme + '_far')
+        .setOrigin(.5).setScrollFactor(0).setDepth(-3);
+      this.mid = this.add.tileSprite(W / 2, H / 2, vw + 40, vh + 40, 'bg' + theme + '_mid')
+        .setOrigin(.5).setScrollFactor(0).setDepth(-2);
       const pit = this.add.graphics().setScrollFactor(0).setDepth(-1);
       pit.fillGradientStyle(0x1a120b, 0x1a120b, 0x000000, 0x000000, 1);
-      pit.fillRect(0, GY, W, H - GY);
+      pit.fillRect(W / 2 - vw / 2 - 20, GY, vw + 40, vh);
     }
 
     // nước dưới cầu/hồ: mặt nước ở 505, rơi xuống là chết như vực
@@ -129,13 +137,17 @@ export class GameScene extends Phaser.Scene {
         this.solids.push(ts);
       } else if (p.kind === 'ledge' || p.kind === 'wall') {
         // gờ đất / tường bunker: thân đặc dùng texture nền của màn
-        const ts = this.add.tileSprite(p.x, p.y, p.w, p.h, 'ground' + theme)
+        const ts = this.add.tileSprite(p.x, p.y, p.w, p.h + 110, 'ground' + theme)
           .setOrigin(0).setDepth(0);
-        this.physics.add.existing(ts, true); this.solids.push(ts);
+        this.physics.add.existing(ts, true);
+        (ts.body as Phaser.Physics.Arcade.StaticBody).setSize(p.w, p.h).setOffset(0, 0);
+        this.solids.push(ts);
       } else if (p.ground) {
-        const ts = this.add.tileSprite(p.x, p.y, p.w, p.h, 'ground' + theme)
+        const ts = this.add.tileSprite(p.x, p.y, p.w, p.h + 110, 'ground' + theme)
           .setOrigin(0).setDepth(0);
-        this.physics.add.existing(ts, true); this.solids.push(ts);
+        this.physics.add.existing(ts, true);
+        (ts.body as Phaser.Physics.Arcade.StaticBody).setSize(p.w, p.h).setOffset(0, 0);
+        this.solids.push(ts);
       } else if (p.block) {
         // thùng chắn thấp phá được (3 máu), đứng bắn qua được
         const img = this.add.image(p.x, p.y, 'block' + theme)
@@ -246,19 +258,24 @@ export class GameScene extends Phaser.Scene {
       (a: any, b: any) => { const bl = this.asBullet(a, b);
         this.bulletSensor(bl, bl === a ? b : a); });
     const cam = this.cameras.main;
+    cam.setZoom(this.zoom());   // v4.5: zoom ra xa, sân rộng thoáng như ảnh mẫu
     if (this.topDown) {
-      cam.setBounds(0, 0, W, this.built.len);
+      cam.setBounds(-160, -100, W + 320, this.built.len + 200);
       cam.scrollX = 0; cam.scrollY = this.built.len - H;
       this.camMinY = cam.scrollY;
       this.physics.world.setBounds(0, 0, W, this.built.len);
     } else {
       const vert = this.stage === 3;   // màn 4 leo dọc: camera cuộn lên
-      cam.setBounds(0, vert ? -560 : 0, this.built.len, vert ? H + 560 : H);
-      cam.scrollX = 0; cam.scrollY = 0; this.camMinX = 0; this.camMinY = 0;
+      cam.setBounds(-200, vert ? -700 : -120, this.built.len + 400,
+        vert ? H + 900 : H + 240);
+      const minScroll = (this.viewW() - W) / 2;
+      cam.scrollX = minScroll; cam.scrollY = 0;
+      this.camMinX = minScroll; this.camMinY = 0;
       this.physics.world.setBounds(0, -700, this.built.len + 60, H + 1200);
     }
-    this.hyperFlash = this.add.rectangle(0, 0, W, H, 0xffffff, 0)
-      .setOrigin(0).setScrollFactor(0).setDepth(55);
+    this.hyperFlash = this.add.rectangle(W / 2, H / 2,
+      this.viewW() + 60, this.viewH() + 60, 0xffffff, 0)
+      .setOrigin(.5).setScrollFactor(0).setDepth(55);
 
     this.barrierGfx = this.add.graphics().setDepth(23);
     this.applyQuality();
@@ -315,7 +332,10 @@ export class GameScene extends Phaser.Scene {
       toast('Đồng đội đã ngắt kết nối');
       if (this.state === 'play') this.pauseGame();
     };
-    this.overlay = this.add.container(0, 0).setScrollFactor(0).setDepth(60);
+    // overlay vẽ theo tọa độ 960x540: bù ngược zoom camera để menu không bị thu nhỏ/lệch
+    const oz = this.zoom();
+    this.overlay = this.add.container(W / 2 - W / (2 * oz), H / 2 - H / (2 * oz))
+      .setScale(1 / oz).setScrollFactor(0).setDepth(60);
     this.scene.launch('UI');
     startMusic(this, this.built.theme);
     this.introAt = this.time.now;
@@ -397,8 +417,11 @@ export class GameScene extends Phaser.Scene {
   private onewayCheck(obj: Phaser.Physics.Arcade.Sprite,
                       plat: Phaser.GameObjects.TileSprite) {
     if (obj instanceof Player && this.time.now < (obj.getData('dropUntil') || 0)) return false;
-    const b = obj.body!;
-    return b.velocity.y >= -10 && obj.y <= plat.y + 20;
+    const b = obj.body as Phaser.Physics.Arcade.Body;
+    // chỉ đáp khi chân ở trên mặt bục ở frame trước: tránh kẹt cạnh bục
+    // (va chạm ngang vô hình khi nhảy lên xuyên bục — video người chơi)
+    const prevFeet = b.prev.y + b.height;
+    return b.velocity.y >= -10 && prevFeet <= plat.y + 12 && obj.y <= plat.y + 24;
   }
 
   private readInput(idx = 0): InputState {
@@ -578,12 +601,22 @@ export class GameScene extends Phaser.Scene {
 
   // ---------------------------------------------------------- sinh địch / vật phẩm
   private spawnEnemy(type: string, x: number, y: number, letter?: string) {
+    // gỡ kẹt khi sinh: địch sinh bên trong gờ/tường đặc (vd dưới gờ đất)
+    // sẽ bị chôn chân một chỗ — nâng lên mặt khối hoặc đẩy ra mép gần nhất
+    if (!this.topDown && !['drone', 'carrier', 'turret'].includes(type)) {
+      for (const pl of this.built.platforms) {
+        if (pl.type !== 'solid' || pl.ground) continue;
+        if (x > pl.x - 8 && x < pl.x + pl.w + 8 && y > pl.y + 6 && y <= GY + 4) {
+          y = pl.y; break;
+        }
+      }
+    }
     const e = new Enemy(this, type, x, y, save.difficulty === 2, letter, this.topDown);
     this.enemies.push(e);
     this.physics.add.collider(e, this.solids);
     if (!this.topDown)
       this.physics.add.collider(e, this.oneways, undefined,
-        () => this.onewayCheck(e, this.oneways[0]) || e.body!.velocity.y >= -10);
+        (_e, plat) => this.onewayCheck(e, plat as Phaser.GameObjects.TileSprite));
     this.physics.add.overlap(this.bullets, e, (a: any, b: any) => this.bulletEnemy(this.asBullet(a, b), e));
     for (const pl of this.players)
       this.physics.add.overlap(pl, e, () => {
@@ -718,7 +751,7 @@ export class GameScene extends Phaser.Scene {
     } else {
       this.tweens.add({ targets: cam, scrollX: this.built.arenaX, duration: 650,
         ease: 'Sine.easeInOut' });
-      cam.setBounds(this.built.arenaX, 0, 960, H);
+      cam.setBounds(this.built.arenaX - 200, -120, this.viewW() + 400, H + 240);
       const wall = this.add.rectangle(this.built.arenaX - 12, H / 2, 24, H, 0, 0);
       this.physics.add.existing(wall, true);
       for (const pl of this.players) this.physics.add.collider(pl, wall);
@@ -831,7 +864,7 @@ export class GameScene extends Phaser.Scene {
           this.cameras.main.scrollY + 420);
       } else {
         sx = partner ? partner.x - 50
-          : this.findSafeX(Math.max(old.checkpointX, this.cameras.main.scrollX + 80));
+          : this.findSafeX(Math.max(old.checkpointX, this.viewLeft() + 80));
         sy = GY - 190;
       }
       const checkpoint = old.checkpointX;
@@ -874,6 +907,28 @@ export class GameScene extends Phaser.Scene {
   }
 
   // ---------------------------------------------------------- vòng lặp chính
+  /** Bước lên bậc thấp (<=64px: thùng, bậc bunker, mép dốc) thay vì kẹt
+   *  vào cạnh khối như tường vô hình — video người chơi đi tới chỗ là đứng. */
+  private stepUp(p: Player, inp: InputState) {
+    const b = p.body as Phaser.Physics.Arcade.Body;
+    if (p.prone || !(b.blocked.down || p.externalGround)) return;
+    const dir = inp.right && b.blocked.right ? 1 : inp.left && b.blocked.left ? -1 : 0;
+    if (!dir || Math.abs(b.velocity.y) > 140) return;
+    for (const pl of this.built.platforms) {
+      if (pl.type !== 'solid') continue;
+      const rise = p.y - pl.y;
+      if (rise < 8 || rise > 64) continue;
+      const edgeNear = dir > 0
+        ? pl.x >= p.x - 6 && pl.x <= p.x + 36
+        : pl.x + pl.w <= p.x + 6 && pl.x + pl.w >= p.x - 36;
+      if (!edgeNear) continue;
+      const vx = b.velocity.x;
+      p.y = pl.y - 1; b.reset(p.x, p.y);
+      b.setVelocity(Math.abs(vx) > 60 ? vx : dir * 190, 0);
+      p.externalGround = true;
+      return;
+    }
+  }
   private slopeSnap(obj: { x: number; y: number }, body: Phaser.Physics.Arcade.Body,
                     feetOffset: number): boolean {
     for (const sl of this.built.slopes) {
@@ -882,10 +937,11 @@ export class GameScene extends Phaser.Scene {
       const surf = sl.y - sl.h * (sl.dir > 0 ? t : 1 - t);
       const feet = obj.y + feetOffset;
       if (feet >= surf - 26 && feet <= surf + 30 && body.velocity.y >= -60) {
-        const vx = body.velocity.x;
-        obj.y = surf - feetOffset;
-        body.reset(obj.x, obj.y);
-        body.setVelocity(vx, 0);
+        // KHÔNG body.reset(): reset mỗi frame xóa chuyển động ngang vừa tích
+        // lũy -> nhân vật/địch đứng im tại chân dốc (lỗi kẹt trong video).
+        const dy = (surf - feetOffset) - obj.y;
+        obj.y += dy; body.position.y += dy; body.prev.y += dy;
+        body.velocity.y = 0;
         body.blocked.down = true;
         return true;
       }
@@ -978,6 +1034,7 @@ export class GameScene extends Phaser.Scene {
         p.externalGround = this.slopeSnap(p, p.body as Phaser.Physics.Arcade.Body, 0);
         p.updatePlayer(time, inp, () => this.oneways.some(pl =>
           Math.abs(p.y - pl.y) < 6 && p.x > pl.x - 6 && p.x < pl.x + pl.width + 6));
+        this.stepUp(p, inp);
         p.x = Phaser.Math.Clamp(p.x,
           this.bossSpawned ? this.built.arenaX + 14 : 14, this.built.len - 24);
         if (p.y > H + 90) this.killPlayer(p, true);
@@ -1007,7 +1064,7 @@ export class GameScene extends Phaser.Scene {
         cam.scrollX = 0;
       }
       for (const p of this.alivePlayers()) {
-        p.y = Phaser.Math.Clamp(p.y, cam.scrollY + 46, cam.scrollY + H - 40);
+        p.y = Phaser.Math.Clamp(p.y, this.viewTop() + 46, this.viewTop() + this.viewH() - 40);
         p.x = Phaser.Math.Clamp(p.x, 86, W - 86);
       }
     } else if (!this.bossSpawned) {
@@ -1016,12 +1073,14 @@ export class GameScene extends Phaser.Scene {
       // người đi trước bị chặn ở mép phải như Super C gốc.
       const backX = Math.min(...this.alivePlayers().map(p => p.x), lead.x);
       const focus = this.run.coop ? backX + 180 : lead.x + lead.face * 72;
-      const target = Phaser.Math.Clamp(focus - W / 2, 0, this.built.len - W);
+      const minScroll = (this.viewW() - W) / 2;
+      const target = Phaser.Math.Clamp(focus - W / 2, minScroll,
+        this.built.len - W + minScroll);
       this.camMinX = Math.max(this.camMinX, target);
       cam.scrollX += (this.camMinX - cam.scrollX) * .12;
       if (cam.scrollX < this.camMinX - 2) cam.scrollX = this.camMinX - 2;
       for (const p of this.alivePlayers())
-        p.x = Phaser.Math.Clamp(p.x, cam.scrollX + 26, cam.scrollX + W - 26);
+        p.x = Phaser.Math.Clamp(p.x, this.viewLeft() + 26, this.viewRight() - 26);
       if (this.stage === 3) {   // leo dọc: camera chỉ cuộn lên
         const midY = this.alivePlayers().reduce((a, p) => a + p.y, 0) /
           Math.max(1, this.alivePlayers().length);
@@ -1035,8 +1094,8 @@ export class GameScene extends Phaser.Scene {
     if (this.topDown) {
       for (const sp of this.built.tdSpawns) {
         if (sp.done) continue;
-        if (sp.y > cam.scrollY + H + 320) { sp.done = true; continue; }
-        if (sp.y < cam.scrollY + H + 120 && alive < maxAlive) {
+        if (sp.y > this.viewTop() + this.viewH() + 320) { sp.done = true; continue; }
+        if (sp.y < this.viewTop() + this.viewH() + 100 && alive < maxAlive) {
           sp.done = true; this.spawnEnemy(sp.type, sp.x, sp.y);
         }
       }
@@ -1045,8 +1104,8 @@ export class GameScene extends Phaser.Scene {
     } else {
       for (const sp of this.built.spawns) {
         if (sp.done) continue;
-        if (sp.x < cam.scrollX - 280) { sp.done = true; continue; }
-        if (sp.x < cam.scrollX + W + 90 && alive < maxAlive) {
+        if (sp.x < this.viewLeft() - 280) { sp.done = true; continue; }
+        if (sp.x < this.viewRight() + 70 && alive < maxAlive) {
           sp.done = true; this.spawnEnemy(sp.type, sp.x, sp.y);
         }
       }
@@ -1057,13 +1116,13 @@ export class GameScene extends Phaser.Scene {
         if (!c.done && maxX > c.x - 620 &&
             carriersAlive < this.run.players.length) {
           c.done = true; carriersAlive++;
-          this.spawnEnemy('carrier', cam.scrollX + W + 60, cam.scrollY + 130, c.letter);
+          this.spawnEnemy('carrier', this.viewRight() + 60, this.viewTop() + 150, c.letter);
         }
       for (const t of this.built.trickles) {
         if (t.spawned >= t.max || maxX < t.triggerX || this.bossSpawned) continue;
         if (time >= t.nextAt && alive < maxAlive) {
           t.nextAt = time + t.everyMs; t.spawned++;
-          this.spawnEnemy(t.type, Math.max(t.x, cam.scrollX + W + 40), t.y);
+          this.spawnEnemy(t.type, Math.max(t.x, this.viewRight() + 40), t.y);
         }
       }
       if (!this.bossSpawned && maxX > this.built.arenaX + 110) this.spawnBoss();
@@ -1072,9 +1131,9 @@ export class GameScene extends Phaser.Scene {
         this.runnerAt = time + (save.difficulty === 0 ? 3600
           : save.difficulty === 2 ? 1900 : 2600) * (earlyRamp ? 1.9 : 1)
           / (this.run.coop ? 1.3 : 1);
-        const fromLeft = Math.random() < .35 && cam.scrollX > 200;
+        const fromLeft = Math.random() < .35 && this.viewLeft() > 200;
         this.spawnEnemy('runner',
-          fromLeft ? cam.scrollX - 40 : cam.scrollX + W + 40,
+          fromLeft ? this.viewLeft() - 40 : this.viewRight() + 40,
           lead.y > 200 ? GY : lead.y);
       }
       this.updateTraps(time);
@@ -1104,10 +1163,11 @@ export class GameScene extends Phaser.Scene {
       const tgt = this.nearestPlayer(e.x, e.y);
       ctx.playerX = tgt.x; ctx.playerY = tgt.y; ctx.playerDead = tgt.dead;
       e.updateEnemy(time, ctx);
+      e.antiStuck(time, ctx);
       if (!this.topDown) this.slopeSnap(e, e.body as Phaser.Physics.Arcade.Body, 0);
       const gone = this.topDown
         ? e.y > cam.scrollY + H + 260
-        : e.x < cam.scrollX - 460 || e.y > H + 180;
+        : e.x < this.viewLeft() - 460 || e.y > H + 180;
       if (gone) { e.destroyAll(); this.enemies.splice(ei, 1); }
     }
 
@@ -1143,7 +1203,7 @@ export class GameScene extends Phaser.Scene {
       const age = time - (b.getData('born') as number);
       const out = this.topDown
         ? b.y < cam.scrollY - 90 || b.y > cam.scrollY + H + 90 || b.x < -60 || b.x > W + 60
-        : b.x < cam.scrollX - 90 || b.x > cam.scrollX + W + 140;
+        : b.x < this.viewLeft() - 90 || b.x > this.viewRight() + 140;
       if (age > 1200 || out) { b.disableBody(true, true); return true; }
       if (b.getData('kind') === 'F') {
         const vx = b.getData('vx') as number, vy = b.getData('vy') as number;
@@ -1205,7 +1265,7 @@ export class GameScene extends Phaser.Scene {
         }
         const out = this.topDown
           ? b.y < cam.scrollY - 100 || b.y > cam.scrollY + H + 100 || b.x < -60 || b.x > W + 60
-          : b.x < cam.scrollX - 100 || b.x > cam.scrollX + W + 150 || b.y > H + 60;
+          : b.x < this.viewLeft() - 100 || b.x > this.viewRight() + 150 || b.y > H + 60;
         b.setData({ px: b.x, py: b.y });
         if (out) b.destroy();
         return true;
@@ -1476,7 +1536,7 @@ export class GameScene extends Phaser.Scene {
         (this.run.players[1] ? '   ĐIỂM 2P: ' + this.run.players[1].score : ''),
       'CAO NHẤT: ' + save.high,
       '',
-      '— CHIẾN BINH THÉP v4.4 —',
+      '— CHIẾN BINH THÉP v4.5 —',
       'Thiết kế & lập trình: Phaser 3 + TypeScript',
       'Đồ họa pixel-art gốc · Âm thanh tổng hợp',
       'Cảm ơn bạn đã chơi!',
@@ -1535,7 +1595,7 @@ export class GameScene extends Phaser.Scene {
       save.settings.sound = !save.settings.sound; persist();
       toast(save.settings.sound ? 'Đã bật tiếng' : 'Đã tắt tiếng'); return;
     }
-    if (code === 'KeyF') { this.scale.toggleFullscreen(); return; }
+    if (code === 'KeyF') { window.dispatchEvent(new Event('cbt-full')); return; }
     if (this.state === 'intro') {
       if (this.time.now - this.introAt > 1000) this.beginPlay(); return;
     }
@@ -1815,7 +1875,8 @@ export class GameScene extends Phaser.Scene {
     if (this.topDown) {
       this.cameras.main.scrollY = Phaser.Math.Clamp(y - 300, 0, this.built.len - H);
       this.camMinY = this.cameras.main.scrollY;
-    } else this.cameras.main.centerOn(x + 200, H / 2);
+    } else { this.cameras.main.centerOn(x + 200, H / 2);
+      this.camMinX = this.cameras.main.scrollX; }
   }
   debugGive(letter: string, idx = 0) {
     const pk = this.pickups.get(this.players[idx].x, this.players[idx].y,
@@ -1842,6 +1903,11 @@ export class GameScene extends Phaser.Scene {
       dead: this.player.dead,
       camX: Math.round(this.cameras.main.scrollX),
       camY: Math.round(this.cameras.main.scrollY),
+      zoom: this.cameras.main.zoom,
+      view: { l: Math.round(this.viewLeft()), r: Math.round(this.viewRight()),
+        w: Math.round(this.viewW()), h: Math.round(this.viewH()) },
+      enemyList: this.enemies.filter(e => e.active).map(e =>
+        ({ t: e.type, x: Math.round(e.x), y: Math.round(e.y) })),
       barrierLeft: Math.max(0, Math.round(this.player.barrierUntil - this.time.now)),
       proneH: this.player.body!.height, standH: 48,
       invulnLeft: Math.max(0, Math.round(this.player.invulnUntil - this.time.now)),

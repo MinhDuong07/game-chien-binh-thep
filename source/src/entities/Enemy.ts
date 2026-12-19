@@ -10,6 +10,7 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
   type: string; hp: number; letter: string | null; topDown = false;
   private fireAt = 0; private aiState = 0; private aimAng = 0;
   private stopUntil = 0;
+  private lastX = 0; private lastY = 0; private stuckSince = 0; private unstickAt = 0;
   private baseY = 0; private bornAt = 0;
   laser?: Phaser.GameObjects.Graphics;
   arm?: Phaser.GameObjects.Image;
@@ -57,7 +58,7 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
     if (type === 'runner') this.play('runner-run');
     if (type === 'hopper') this.play('hopper-hop');
     if (type === 'spitter') this.play('spitter-pulse');
-    this.bornAt = scene.time.now;
+    this.bornAt = scene.time.now; this.lastX = x; this.lastY = y;
     this.fireAt = scene.time.now + 900 + Math.random() * 900;
     if (type === 'sniper') this.laser = scene.add.graphics().setDepth(17);
     if (['runner','shooter','sniper'].includes(type))
@@ -101,14 +102,21 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
           this.stopUntil = time + 520;
           this.fireAt = time + (2300 + Math.random() * 1100) * d.enemyFire;
           ctx.fire(this, 330, this.aimed(ctx));
-        } else if (b.blocked.down && Math.abs(b.velocity.x) < 8 &&
-            Math.floor((time - this.bornAt) / 800) !==
-            Math.floor((time - this.bornAt - 16) / 800)) b.setVelocityY(-540);
+        } else if (b.blocked.down && (b.blocked.left || b.blocked.right) &&
+            time >= this.unstickAt) {
+          b.setVelocityY(-620); this.unstickAt = time + 900;  // nhảy qua gờ/tường chắn
+        }
         break;
       }
       case 'shooter': case 'spitter':
-        if (this.type === 'shooter')
-          b.setVelocityX(dist > 400 ? dir * 92 * d.enemySpeed : 0);
+        if (this.type === 'shooter') {
+          // tiến tới tầm -> dừng bắn một lúc -> tiến/đổi vị trí tiếp,
+          // không đứng chôn chân một chỗ mãi (người chơi báo địch đơ)
+          if (time < this.stopUntil) b.setVelocityX(0);
+          else if (dist > 330) b.setVelocityX(dir * 96 * d.enemySpeed);
+          else if (dist < 190) b.setVelocityX(-dir * 62 * d.enemySpeed);
+          else { b.setVelocityX(0); this.stopUntil = time + 1500; }
+        }
         if (dist < 600 && !ctx.playerDead && time >= this.fireAt) {
           this.schedule(ctx, .85);
           if (this.type === 'spitter') ctx.fire(this, 320, this.aimed(ctx) - .45, 620);
@@ -153,13 +161,43 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
         if (b.blocked.down) {
           b.setVelocityX(dir * 115 * d.enemySpeed);
           if (Math.floor((time - this.bornAt) / 900) !==
-              Math.floor((time - this.bornAt - 16) / 900)) b.setVelocityY(-570);
+              Math.floor((time - this.bornAt - 16) / 900)) b.setVelocityY(-600);
         }
         break;
       case 'carrier':
         this.y = 118 + Math.sin((time - this.bornAt) * .0048) * 10;
         b.reset(this.x, this.y);
         break;
+    }
+  }
+  /** Chống đơ: địch định di chuyển mà 1,5s không nhúc nhích -> nhảy/né ngang.
+   *  Turret/sniper/spitter đứng yên có chủ đích thì bỏ qua. */
+  antiStuck(time: number, ctx: EnemyCtx) {
+    const movers = ['runner', 'shooter', 'hopper'];
+    const tdMovers = ['runner', 'shooter', 'hopper', 'tank', 'spitter'];
+    if (!(this.topDown ? tdMovers : movers).includes(this.type)) return;
+    if (time < this.stopUntil) { this.lastX = this.x; this.lastY = this.y;
+      this.stuckSince = time; return; }
+    const moved = Math.hypot(this.x - this.lastX, this.y - this.lastY);
+    if (moved > 14) { this.lastX = this.x; this.lastY = this.y;
+      this.stuckSince = time; return; }
+    if (!this.stuckSince) this.stuckSince = time;
+    if (time - this.stuckSince > 1500 && time >= this.unstickAt) {
+      const b = this.body as Phaser.Physics.Arcade.Body;
+      const dir = ctx.playerX > this.x ? 1 : -1;
+      if (this.topDown) {
+        // trượt ngang vòng qua chướng ngại top-down
+        const side = (this.x + this.y) % 2 < 1 ? 1 : -1;
+        b.setVelocity(side * 150, (ctx.playerY > this.y ? 1 : -1) * 60);
+        this.x += side * 10;
+      } else if (b.blocked.down || b.touching.down) {
+        b.setVelocity(dir * 150, -640);   // nhảy lên gờ đang chắn
+      } else {
+        this.x += dir * 16;               // kẹt trong khối: đẩy ra ngoài
+        b.reset(this.x, this.y);
+      }
+      this.unstickAt = time + 1100; this.stuckSince = time;
+      this.lastX = this.x; this.lastY = this.y;
     }
   }
   private updateTopDown(time: number, ctx: EnemyCtx) {

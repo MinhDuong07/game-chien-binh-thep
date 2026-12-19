@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { W, H, VERSION } from './config/game';
 import { applyTouchSize } from './config/save';
-import { bindTouch, toast } from './config/touch';
+import { bindTouch, toast, layoutControls } from './config/touch';
 import { net } from './config/net';
 import { qual, isIOS } from './config/quality';
 import { BootScene } from './scenes/BootScene';
@@ -36,20 +36,40 @@ document.getElementById('btnPause')?.addEventListener('pointerdown', e => {
   e.preventDefault();
   window.dispatchEvent(new Event('cbt-pause'));
 });
-document.getElementById('btnFull')?.addEventListener('click', () => {
-  if (isIOS && !document.fullscreenEnabled) {
-    // iPhone Safari không cho fullscreen phần tử: hướng dẫn thêm vào màn hình chính
-    toast('iPhone: bấm Chia sẻ → Thêm vào MH chính để chơi toàn màn hình');
-    return;
+// TOÀN MÀN HÌNH: phải fullscreen cả trang (documentElement), KHÔNG phải
+// riêng canvas/#game — nút cảm ứng + tạm dừng là DOM nằm ngoài #game,
+// fullscreen riêng canvas làm chúng biến mất (ảnh lỗi người chơi gửi).
+function resyncLayout() {
+  layoutControls(); game.scale.refresh();
+  setTimeout(() => { layoutControls(); game.scale.refresh(); }, 120);
+  setTimeout(() => { layoutControls(); game.scale.refresh(); }, 400);
+}
+async function toggleFullscreen() {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else if (document.documentElement.requestFullscreen) {
+      await document.documentElement.requestFullscreen(
+        { navigationUI: 'hide' } as FullscreenOptions);
+      const o = screen.orientation as ScreenOrientation & {
+        lock?: (v: string) => Promise<void> };
+      o.lock?.('landscape').catch(() => {});
+    } else if (isIOS) {
+      toast('iPhone: bấm Chia sẻ → Thêm vào MH chính để chơi toàn màn hình');
+      return;
+    }
+  } catch {
+    if (isIOS) toast('iPhone: bấm Chia sẻ → Thêm vào MH chính để chơi toàn màn hình');
   }
-  if (game.scale.isFullscreen) game.scale.stopFullscreen();
-  else {
-    game.scale.startFullscreen();
-    const o = screen.orientation as ScreenOrientation & {
-      lock?: (v: string) => Promise<void> };
-    o.lock?.('landscape').catch(() => {});
-  }
+  resyncLayout();
+}
+document.getElementById('btnFull')?.addEventListener('pointerdown', e => {
+  e.preventDefault(); toggleFullscreen();
 });
+addEventListener('cbt-full', () => toggleFullscreen());
+document.addEventListener('fullscreenchange', resyncLayout);
+addEventListener('resize', resyncLayout);
+addEventListener('orientationchange', resyncLayout);
+window.visualViewport?.addEventListener('resize', resyncLayout);
 addEventListener('contextmenu', e => e.preventDefault());
 // iOS Safari: chặn zoom 2 ngón / kéo nảy trang khi chơi
 addEventListener('gesturestart', e => e.preventDefault());
@@ -72,6 +92,6 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   game, version: VERSION,
   scene: () => game.scene.getScene('Game') as GameScene,
   menu: () => game.scene.getScene('Menu'),
-  toast, net,
+  toast, net, layoutControls, toggleFullscreen,
   quality: () => ({ low: qual.low, fps: qual.fps }),
 };
