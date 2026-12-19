@@ -11,9 +11,9 @@ export class BootScene extends Phaser.Scene {
     this.load.on('progress', (v: number) => { bar.width = 412 * v; bar.x = 480 - 206; });
     this.load.on('complete', () => label.destroy());
 
-    for (const n of ['player', 'runner', 'shooter', 'sniper'])
+    for (const n of ['player', 'player2', 'runner', 'shooter', 'sniper'])
       this.load.spritesheet(n, A + n + '.png', { frameWidth: 64, frameHeight: 72 });
-    for (const n of ['player_prone', 'runner_prone', 'shooter_prone', 'sniper_prone'])
+    for (const n of ['player_prone', 'player2_prone', 'runner_prone', 'shooter_prone', 'sniper_prone', 'arm2', 'medal', 'medal2'])
       this.load.image(n, A + n + '.png');
     this.load.spritesheet('hopper', A + 'hopper.png', { frameWidth: 56, frameHeight: 56 });
     this.load.spritesheet('spitter', A + 'spitter.png', { frameWidth: 64, frameHeight: 76 });
@@ -24,10 +24,10 @@ export class BootScene extends Phaser.Scene {
       'td_wall1', 'td_wall4', 'td_crate', 'td_boss_tank', 'td_boss_alien',
       'boss_heli', 'flame', 'spike', 'hyper'])
       this.load.image(n, A + n + '.png');
-    for (const n of ['td_player', 'td_runner', 'td_shooter'])
+    for (const n of ['td_player', 'td_player2', 'td_runner', 'td_shooter'])
       this.load.spritesheet(n, A + n + '.png', { frameWidth: 56, frameHeight: 56 });
-    for (let i = 0; i < 5; i++) {
-      this.load.image('boss' + i, A + 'boss' + i + '.png');
+    for (let i = 0; i < 8; i++) {
+      this.load.image('boss_s' + (i + 1), A + 'boss_s' + (i + 1) + '.png');
       this.load.image('ground' + i, A + 'ground' + i + '.png');
       this.load.image('plat' + i, A + 'plat' + i + '.png');
       this.load.image('block' + i, A + 'block' + i + '.png');
@@ -45,6 +45,7 @@ export class BootScene extends Phaser.Scene {
         key, frames: frames.map(f => ({ key: tex, frame: f })), frameRate: rate, repeat });
     };
     mk('player-run', 'player', [3, 4, 5, 6, 7, 8], 13);
+    mk('player2-run', 'player2', [3, 4, 5, 6, 7, 8], 13);
     mk('runner-run', 'runner', [3, 4, 5, 6, 7, 8], 11);
     mk('hopper-hop', 'hopper', [0, 1], 6);
     mk('spitter-pulse', 'spitter', [0, 1], 5);

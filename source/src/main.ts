@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { W, H, VERSION } from './config/game';
 import { applyTouchSize } from './config/save';
 import { bindTouch, toast } from './config/touch';
+import { net } from './config/net';
 import { BootScene } from './scenes/BootScene';
 import { MenuScene } from './scenes/MenuScene';
 import { GameScene } from './scenes/GameScene';
@@ -48,5 +49,5 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   game, version: VERSION,
   scene: () => game.scene.getScene('Game') as GameScene,
   menu: () => game.scene.getScene('Menu'),
-  toast,
+  toast, net,
 };

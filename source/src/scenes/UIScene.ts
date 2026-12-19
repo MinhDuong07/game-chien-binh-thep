@@ -23,28 +23,30 @@ export class UIScene extends Phaser.Scene {
   private bossT!: Phaser.GameObjects.Text;
   private bossLag = 1;
   private lifeIcons: Phaser.GameObjects.Image[] = [];
+  private lifeIcons2: Phaser.GameObjects.Image[] = [];
 
   constructor() { super('UI'); }
 
   create() {
-    this.add.rectangle(0, 0, W, 38, 0x040e16, .62).setOrigin(0);
+    this.lifeIcons = []; this.lifeIcons2 = []; this.bossLag = 1;
     const st = (size: number, color = '#ffffff') => ({
       fontFamily: '"Segoe UI",Arial,sans-serif', fontSize: size + 'px',
       color, fontStyle: 'bold' });
-    this.scoreT = this.add.text(14, 19, '', st(17)).setOrigin(0, .5);
-    this.highT = this.add.text(196, 19, '', st(15, '#ffd94d')).setOrigin(0, .5);
-    this.stageT = this.add.text(W / 2, 19, '', st(16, '#bfe8ff')).setOrigin(.5);
-    this.hpT = this.add.text(556, 19, '', st(18, '#ff5a7a')).setOrigin(0, .5);
-    for (let i = 0; i < 5; i++)
-      this.lifeIcons.push(this.add.image(648 + i * 22, 36, 'player', 0)
-        .setOrigin(.5, 1).setScale(.44));
-    this.livesT = this.add.text(758, 19, '', st(15)).setOrigin(0, .5);
-    this.add.rectangle(W - 52, 19, 62, 28, 0xffffff, .14);
-    this.weaponT = this.add.text(W - 52, 19, '', st(14, '#ffd94d')).setOrigin(.5);
+    this.scoreT = this.add.text(14, 54, '', st(14, '#bfe8ff')).setOrigin(0, .5).setShadow(2,2,'rgba(0,0,0,.7)',0,true,true);
+    this.highT = this.add.text(-999, -999, '', st(15)).setOrigin(0, .5);
+    this.stageT = this.add.text(-999, -999, '', st(16)).setOrigin(.5);
+    this.hpT = this.add.text(14, 78, '', st(15, '#ff5a7a')).setOrigin(0, .5).setShadow(2,2,'rgba(0,0,0,.7)',0,true,true);
+    for (let i = 0; i < 10; i++) {
+      this.lifeIcons.push(this.add.image(26 + i * 30, 26, 'medal'));
+      this.lifeIcons2.push(this.add.image(W - 26 - i * 30, 26, 'medal2'));
+    }
+    this.livesT = this.add.text(-999, -999, '', st(15)).setOrigin(0, .5);
+    
+    this.weaponT = this.add.text(-999, -999, '', st(14)).setOrigin(.5);
     this.bossGfx = this.add.graphics();
-    this.bossT = this.add.text(W / 2, 74, '', st(14, '#ffb3ba')).setOrigin(.5);
-    this.p2T = this.add.text(W - 118, 19, '', st(15, '#e3b8ff')).setOrigin(1, .5);
-    this.hyperT = this.add.text(14, 52, '', st(15, '#8cdcff')).setOrigin(0, .5)
+    this.bossT = this.add.text(W / 2, 66, '', st(13, '#ffb3ba')).setOrigin(.5);
+    this.p2T = this.add.text(W - 14, 54, '', st(14, '#ffc4b8')).setOrigin(1, .5).setShadow(2,2,'rgba(0,0,0,.7)',0,true,true);
+    this.hyperT = this.add.text(120, 54, '', st(14, '#8cdcff')).setOrigin(0, .5)
       .setShadow(2, 2, 'rgba(0,0,0,.6)', 0, true, true);
     this.msgT = this.add.text(W / 2, 118, '', st(26, '#ffe27a')).setOrigin(.5)
       .setShadow(2, 2, 'rgba(0,0,0,.6)', 0, true, true);
@@ -56,18 +58,16 @@ export class UIScene extends Phaser.Scene {
     const wlabel = (pl: HudPlayer) => pl.weapon
       ? pl.weapon + (pl.weaponLv > 1 ? '★' : '') + (pl.rapid ? 'R' : '')
       : pl.rapid ? 'R' : 'THƯỜNG';
-    this.scoreT.setText('1P ' + String(p1.score).padStart(6, '0'));
-    this.highT.setText('CAO ' + String(Math.max(save.high,
-      ...d.players.map(v => v.score))).padStart(6, '0'));
-    this.stageT.setText(STAGES[d.stage].name);
+    this.scoreT.setText('1P' + (wlabel(p1) !== 'THƯỜNG' ? ' · ' + wlabel(p1) : ''));
+
     this.hpT.setText(d.showHp ? '♥'.repeat(Math.max(0, p1.hp)) : '');
-    this.lifeIcons.forEach((ic, i) => ic.setVisible(i < Math.min(p1.lives, 5)));
-    this.livesT.setText('×' + p1.lives);
-    this.weaponT.setText(wlabel(p1));
-    this.p2T.setText(p2 ? '2P ' + String(p2.score).padStart(6, '0') +
-      ' ×' + p2.lives + ' ' + wlabel(p2) : '');
-    this.weaponT.setVisible(!p2);
-    this.hyperT.setText('💣 HYPER ×' + d.hyper);
+    this.lifeIcons.forEach((ic, i) => ic.setVisible(i < Math.min(p1.lives, 10)));
+    this.lifeIcons2.forEach((ic, i) => ic.setVisible(!!p2 && i < Math.min(p2.lives, 10)));
+    
+    
+this.p2T.setText(p2 ? '2P' + (wlabel(p2) !== 'THƯỜNG' ? ' · ' + wlabel(p2) : '') : '');
+    
+    this.hyperT.setText(d.hyper > 0 ? '💣×' + d.hyper : '');
     this.msgT.setText(d.msg);
     const g = this.bossGfx; g.clear();
     if (d.bossMax > 0 && d.bossHp > 0) {
@@ -75,7 +75,7 @@ export class UIScene extends Phaser.Scene {
       if (this.bossLag < frac) this.bossLag = frac;
       this.bossLag += (frac - this.bossLag) * .07;
       const bw = 520, bx = (W - bw) / 2;
-      g.fillStyle(0x000000, .65); g.fillRect(bx - 2, 44, bw + 4, 17);
+      g.fillStyle(0x000000, .65); g.fillRect(bx - 2, 40, bw + 4, 15);
       g.fillStyle(0xffcf7a, 1); g.fillRect(bx, 46, bw * this.bossLag, 13);
       g.fillStyle(0xff3b4e, 1); g.fillRect(bx, 46, bw * frac, 13);
       g.fillStyle(0xff8a96, 1); g.fillRect(bx, 46, bw * frac, 5);

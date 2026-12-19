@@ -3,7 +3,7 @@ import Phaser from 'phaser';
 export interface InputState { left: boolean; right: boolean; up: boolean;
   down: boolean; shoot: boolean; jump: boolean; aimLock?: boolean }
 
-const RUN_SPEED = 276;           // ~4.6px/frame ở 60fps
+const RUN_SPEED = 302;           // ~4.6px/frame ở 60fps
 const ACCEL_GROUND = 2600, ACCEL_AIR = 1700;
 const JUMP_VEL = -830;           // trọng lực 2400 -> cao ~143px, bay ~0.69s
 
@@ -15,14 +15,14 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   checkpointX = 90; muzzleUntil = 0;
   arm: Phaser.GameObjects.Image;
   muzzle: Phaser.GameObjects.Image;
-  private coyoteUntil = 0; private jumpBufUntil = 0; private prevJump = false;
+  jumpAt = 0; private coyoteUntil = 0; private jumpBufUntil = 0; private prevJump = false;
   private jumpCut = false; private wasGround = false; private prevVy = 0;
   onShoot: (p: Player, inp: InputState) => void = () => {};
   onLand: (x: number, y: number) => void = () => {};
   onJump: () => void = () => {};
 
   constructor(scene: Phaser.Scene, x: number, y: number, idx = 0, topDown = false) {
-    super(scene, x, y, topDown ? 'td_player' : 'player', topDown ? 6 : 0);
+    super(scene, x, y, topDown ? (idx ? 'td_player2' : 'td_player') : (idx ? 'player2' : 'player'), topDown ? 6 : 0);
     this.idx = idx; this.topDown = topDown;
     scene.add.existing(this); scene.physics.add.existing(this);
     if (topDown) {
@@ -35,9 +35,9 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       (this.body as Phaser.Physics.Arcade.Body).setSize(20, 48).setOffset(22, 24);
       this.setMaxVelocity(RUN_SPEED, 920);
     }
-    if (idx === 1) this.setTint(0xd9a7ff);   // 2P tím phân biệt
-    this.arm = scene.add.image(x, y - 46, 'arm').setOrigin(.1, .5).setDepth(21)
-      .setVisible(!topDown); if (idx === 1) this.arm.setTint(0xd9a7ff);
+    if (!topDown) this.setScale(1.3);   // nhân vật to như video gốc
+    this.arm = scene.add.image(x, y - 60, idx ? 'arm2' : 'arm').setOrigin(.1, .5)
+      .setDepth(21).setScale(1.3).setVisible(!topDown);
     this.muzzle = scene.add.image(0, 0, 'muzzle').setOrigin(0, .5).setDepth(22).setVisible(false);
   }
 
@@ -56,20 +56,20 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   }
   shoulder(): { x: number; y: number } {
     if (this.topDown) return { x: this.x, y: this.y };
-    return this.prone ? { x: this.x + this.face * 15, y: this.y - 15 }
-                      : { x: this.x + this.face * 7, y: this.y - 47 };
+    return this.prone ? { x: this.x + this.face * 20, y: this.y - 18 }
+                      : { x: this.x + this.face * 9, y: this.y - 61 };
   }
   muzzlePos(inp: InputState): { x: number; y: number; ang: number } {
     const s = this.shoulder(), ang = this.aimAngle(inp);
-    const d = this.topDown ? 34 : 58;
+    const d = this.topDown ? 34 : 74;
     return { x: s.x + Math.cos(ang) * d, y: s.y + Math.sin(ang) * d, ang };
   }
 
   setProne(v: boolean) {
     if (v === this.prone) return;
     this.prone = v;
-    if (v) { this.setTexture('player_prone'); (this.body as Phaser.Physics.Arcade.Body).setSize(46, 18).setOffset(17, 24); }
-    else { this.setTexture('player', 0); (this.body as Phaser.Physics.Arcade.Body).setSize(20, 48).setOffset(22, 24); }
+    if (v) { this.setTexture(this.idx ? 'player2_prone' : 'player_prone'); (this.body as Phaser.Physics.Arcade.Body).setSize(46, 18).setOffset(17, 24); }
+    else { this.setTexture(this.idx ? 'player2' : 'player', 0); (this.body as Phaser.Physics.Arcade.Body).setSize(20, 48).setOffset(22, 24); }
   }
 
   updatePlayer(time: number, inp: InputState, canDrop: () => boolean) {
@@ -112,7 +112,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       // Super Contra: ↑+nhảy = cao, ↓+hướng+nhảy = thấp ngắn, thường ở giữa
       const jv = inp.up ? JUMP_VEL * 1.22
         : inp.down && (inp.left || inp.right) ? JUMP_VEL * .62 : JUMP_VEL;
-      this.lastJumpVel = jv;
+      this.lastJumpVel = jv; this.jumpAt = time;
       this.setVelocityY(jv); this.onJump();
       this.scene.tweens.add({ targets: this, scaleY: 1.07, scaleX: .94, duration: 80,
         yoyo: true, ease: 'Quad.easeOut' });
@@ -127,10 +127,14 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
 
     // hoạt cảnh
     if (!this.prone) {
-      if (!onGround) { this.anims.stop(); this.setFrame(9); }
+      if (!onGround) {   // lộn vòng somersault như Contra gốc
+        this.anims.stop(); this.setFrame(9);
+        this.setOrigin(.5, .5);
+        this.rotation = this.face * ((time - this.jumpAt) / 1000) * Math.PI * 2.6;
+      } else if (this.rotation !== 0) { this.rotation = 0; this.setOrigin(.5, 1); }
       else if (Math.abs(body.velocity.x) > 24) {
-        if (!this.anims.isPlaying || this.anims.currentAnim?.key !== 'player-run')
-          this.play('player-run');
+        if (!this.anims.isPlaying || this.anims.currentAnim?.key !== (this.idx ? 'player2-run' : 'player-run'))
+          this.play(this.idx ? 'player2-run' : 'player-run');
         this.anims.timeScale = Math.abs(body.velocity.x) / RUN_SPEED * 1.15;
       } else {
         this.anims.stop();

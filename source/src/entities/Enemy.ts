@@ -90,7 +90,7 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
     }
     switch (this.type) {
       case 'runner':
-        b.setVelocityX(dir * 95 * d.enemySpeed);
+        b.setVelocityX(dir * 128 * d.enemySpeed);
         if (b.blocked.down && Math.abs(b.velocity.x) < 8 &&
             Math.floor((time - this.bornAt) / 800) !==
             Math.floor((time - this.bornAt - 16) / 800)) b.setVelocityY(-540);
@@ -130,7 +130,7 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
       }
       case 'drone':
         b.setVelocityX(Phaser.Math.Clamp(ctx.playerX - this.x, -1, 1) * 64 * d.enemySpeed);
-        this.y = this.baseY + Math.sin((time - this.bornAt) * .0036) * 26;
+        this.y = this.baseY + Math.sin((time - this.bornAt) * .0042) * 54;  // mắt đỏ bay vòng cung
         b.reset(this.x, this.y);
         if (dist < 500 && !ctx.playerDead && time >= this.fireAt) {
           this.schedule(ctx); ctx.fire(this, 260, this.aimed(ctx));

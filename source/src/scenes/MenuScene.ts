@@ -2,11 +2,13 @@ import Phaser from 'phaser';
 import { W, H, GY, STAGES, DIFFS, VERSION } from '../config/game';
 import { save, persist, applyTouchSize } from '../config/save';
 import { sfx, startMusic } from '../config/audio';
+import { net, makeCode, hostRoom, joinRoom, netSend, closeNet, roomLink } from '../config/net';
 
 interface Item { label: string; act: () => void; disabled?: boolean }
 
 export class MenuScene extends Phaser.Scene {
-  private mode: 'title' | 'levels' | 'help' | 'settings' = 'title';
+  private mode: 'title' | 'levels' | 'help' | 'settings' | 'online' | 'host' | 'join' = 'title';
+  roomCode = ''; joinCode = ''; netMsg = '';
   private sel = 0; coop = false; secret10 = false; private codeBuf: string[] = [];
   private ui!: Phaser.GameObjects.Container;
   private far!: Phaser.GameObjects.TileSprite;
@@ -27,11 +29,16 @@ export class MenuScene extends Phaser.Scene {
     const arm = this.add.image(140, GY - 70, 'arm').setOrigin(.1, .5).setScale(1.5)
       .setRotation(-.5).setDepth(3);
     this.tweens.add({ targets: arm, rotation: -.38, duration: 900, yoyo: true, repeat: -1 });
-    this.add.sprite(832, GY, 'player', 0).setOrigin(.5, 1).setScale(1.5).setTint(0xd9a7ff)
+    this.add.sprite(832, GY, 'player2', 0).setOrigin(.5, 1).setScale(1.5)
       .setFlipX(true).setDepth(2);
-    this.add.image(820, GY - 70, 'arm').setOrigin(.1, .5).setScale(1.5)
+    this.add.image(820, GY - 70, 'arm2').setOrigin(.1, .5).setScale(1.5)
       .setRotation(Math.PI - .15).setFlipY(true).setDepth(3);
     this.ui = this.add.container(0, 0).setDepth(10);
+    const roomParam = new URLSearchParams(location.search).get('room');
+    if (roomParam && this.mode === 'title') {
+      this.mode = 'join'; this.joinCode = roomParam.toUpperCase().slice(0, 6);
+      this.time.delayedCall(400, () => this.doJoin());
+    }
     this.draw();
     this.input.keyboard?.on('keydown', (e: KeyboardEvent) => this.onKey(e.code));
     this.input.once('pointerdown', () => { if (save.settings.music) startMusic(this, 0); });
@@ -45,13 +52,27 @@ export class MenuScene extends Phaser.Scene {
     switch (this.mode) {
       case 'title': return [
         { label: '▶ CHƠI MỚI', act: () => this.startRun(0) },
-        { label: 'NGƯỜI CHƠI: ' + (this.coop ? '2 NGƯỜI CO-OP' : '1 NGƯỜI'),
+        { label: 'NGƯỜI CHƠI: ' + (this.coop ? '2 NGƯỜI CÙNG MÁY' : '1 NGƯỜI'),
           act: () => { this.coop = !this.coop; this.draw(); } },
+        { label: '🌐 CHƠI ONLINE 2 NGƯỜI (TẠO PHÒNG)', act: () => this.goto('online') },
         { label: 'CHỌN MÀN', act: () => this.goto('levels') },
         { label: 'ĐỘ KHÓ: ' + DIFFS[save.difficulty].name.toUpperCase(), act: () => {
           save.difficulty = (save.difficulty + 1) % 3; persist(); this.draw(); } },
         { label: 'HƯỚNG DẪN', act: () => this.goto('help') },
         { label: 'CÀI ĐẶT', act: () => this.goto('settings') }];
+      case 'online': return [
+        { label: '🏠 TẠO PHÒNG (LẤY MÃ MỜI BẠN)', act: () => this.doHost() },
+        { label: '🔑 VÀO PHÒNG (NHẬP MÃ)', act: () => { this.joinCode = ''; this.netMsg = ''; this.goto('join'); } },
+        { label: '← QUAY LẠI', act: () => this.goto('title', 2) }];
+      case 'host': return [
+        { label: '📋 SAO CHÉP LINK MỜI', act: () => {
+          navigator.clipboard?.writeText(roomLink(this.roomCode)).catch(() => {});
+          this.netMsg = 'Đã sao chép link mời! Gửi cho bạn bè.'; this.draw(); } },
+        { label: '✕ HỦY PHÒNG', act: () => { closeNet(); this.goto('online'); } }];
+      case 'join': return [
+        { label: '▶ VÀO PHÒNG', act: () => this.doJoin() },
+        { label: '⌫ XÓA MÃ', act: () => { this.joinCode = ''; this.draw(); } },
+        { label: '← QUAY LẠI', act: () => { closeNet(); this.goto('online'); } }];
       case 'levels': {
         const items: Item[] = STAGES.map((st, i) => ({
           label: (i + 1 <= save.unlocked ? '' : '🔒 ') + st.name,
@@ -75,14 +96,37 @@ export class MenuScene extends Phaser.Scene {
     }
   }
   private goto(mode: MenuScene['mode'], sel = 0) { this.mode = mode; this.sel = sel; this.draw(); }
-  private startRun(stage: number) {
+  private startRun(stage: number, online: 'host' | 'guest' | null = null) {
     const d = DIFFS[save.difficulty];
     const mk = () => ({ score: 0, lives: this.secret10 ? 10 : d.lives, nextExtra: 20000,
       weapon: '', weaponLv: 1, rapid: false });
-    this.registry.set('run', { continues: 3, hyper: 1, coop: this.coop,
+    this.registry.set('run', { continues: 3, hyper: 1, coop: this.coop, online,
       players: this.coop ? [mk(), mk()] : [mk()] });
     sfx(this, 'pickup');
     this.scene.start('Game', { stage });
+  }
+  private doHost() {
+    this.roomCode = makeCode(); this.netMsg = 'Đang tạo phòng…';
+    this.goto('host');
+    hostRoom(this.roomCode,
+      () => { this.netMsg = 'Phòng đã sẵn sàng. Chờ bạn vào…'; if (this.mode === 'host') this.draw(); },
+      () => { netSend({ t: 'start', diff: save.difficulty, secret: this.secret10 });
+        this.coop = true; this.startRun(0, 'host'); },
+      (e) => { this.netMsg = '⚠ ' + e; if (this.mode === 'host') this.draw(); });
+  }
+  private doJoin() {
+    if (this.joinCode.length < 4) { this.netMsg = 'Nhập mã phòng 6 ký tự trước đã'; this.draw(); return; }
+    this.netMsg = 'Đang kết nối tới phòng ' + this.joinCode + '…'; this.draw();
+    joinRoom(this.joinCode,
+      () => { this.netMsg = 'Đã vào phòng! Chờ chủ phòng bắt đầu…'; this.draw();
+        net.onMessage = (m: any) => {
+          if (m && m.t === 'start') {
+            save.difficulty = m.diff ?? save.difficulty;
+            this.secret10 = !!m.secret; this.coop = true;
+            this.startRun(0, 'guest');
+          }
+        }; },
+      (e) => { this.netMsg = '⚠ ' + e; if (this.mode === 'join') this.draw(); });
   }
   private txt(x: number, y: number, s: string, size: number, color = '#ffffff',
               bold = true) {
@@ -111,12 +155,42 @@ export class MenuScene extends Phaser.Scene {
     this.add; // (giữ tree-shaking yên)
     if (this.mode === 'title') {
       this.txt(W / 2, 92, 'CHIẾN BINH THÉP', 58, '#ffd94d');
-      this.txt(W / 2, 138, 'SUPER CONTRA STYLE · 8 MÀN · CUỘN NGANG + NHÌN TỪ TRÊN XUỐNG', 18, '#bfe8ff');
+      this.txt(W / 2, 138, '8 MÀN · CUỘN NGANG + NHÌN TỪ TRÊN XUỐNG · ONLINE 2 NGƯỜI', 18, '#bfe8ff');
       this.txt(W - 196, 26, VERSION, 15, '#ffe27a');
       if (save.high > 0) this.txt(W / 2, 166, 'ĐIỂM CAO NHẤT: ' + save.high, 16, '#ffe27a');
-      this.drawMenu(this.items(), 208, 42);
+      this.drawMenu(this.items(), 196, 40);
       this.txt(W / 2, 492, 'PC: WASD/phím mũi tên di chuyển & ngắm · J bắn · K/Space nhảy · P tạm dừng · F toàn màn hình', 15, '#cfe9f7');
       this.txt(W / 2, 516, 'Điện thoại: D-pad 8 hướng + BẮN / NHẢY / KHÓA NGẮM · Có mã bí mật 10 mạng ẩn ở màn hình này…', 15, '#cfe9f7');
+    } else if (this.mode === 'online') {
+      this.txt(W / 2, 96, '🌐 CHƠI ONLINE 2 NGƯỜI', 38, '#ffd94d');
+      this.txt(W / 2, 140, 'Hai người thật, hai máy khác nhau — tạo phòng lấy mã, gửi bạn nhập mã là chơi cùng', 16, '#bfe8ff');
+      this.drawMenu(this.items(), 230, 58, 20);
+      this.txt(W / 2, 440, 'Chủ phòng là 1P (quần xanh), khách là 2P (quần đỏ). Cả hai dùng phím, cảm ứng hoặc tay cầm.', 15, '#cfe9f7');
+    } else if (this.mode === 'host') {
+      this.txt(W / 2, 84, '🏠 PHÒNG CỦA BẠN', 36, '#ffd94d');
+      this.txt(W / 2, 140, 'MÃ PHÒNG', 18, '#bfe8ff');
+      this.txt(W / 2, 196, this.roomCode.split('').join(' '), 64, '#ffe27a');
+      this.txt(W / 2, 248, 'Gửi mã này (hoặc link mời) cho bạn. Bạn vào là game tự bắt đầu!', 16, '#eaf6ff');
+      this.txt(W / 2, 282, this.netMsg, 16, '#8cdcff');
+      this.drawMenu(this.items(), 350, 56, 19);
+    } else if (this.mode === 'join') {
+      this.txt(W / 2, 64, '🔑 VÀO PHÒNG', 36, '#ffd94d');
+      this.txt(W / 2, 112, 'Nhập mã phòng bạn bè gửi (gõ phím hoặc bấm bàn phím dưới)', 16, '#bfe8ff');
+      const shown = (this.joinCode + '______').slice(0, 6).split('').join(' ');
+      this.txt(W / 2, 158, shown, 52, '#ffe27a');
+      this.txt(W / 2, 196, this.netMsg, 15, '#8cdcff');
+      const keys = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+      keys.split('').forEach((ch, i) => {
+        const x = W / 2 - 5 * 52 + (i % 11) * 52, y = 238 + Math.floor(i / 11) * 46;
+        const bg = this.add.rectangle(x, y, 46, 40, 0x061826, .85)
+          .setStrokeStyle(1, 0x3d6a8a).setInteractive({ useHandCursor: true });
+        const lb = this.add.text(x, y, ch, { fontFamily: 'Arial', fontSize: '19px',
+          fontStyle: 'bold', color: '#eaf6ff' }).setOrigin(.5);
+        bg.on('pointerdown', () => {
+          if (this.joinCode.length < 6) { this.joinCode += ch; sfx(this, 'hit', .4); this.draw(); } });
+        this.ui.add([bg, lb]);
+      });
+      this.drawMenu(this.items(), 398, 48, 18);
     } else if (this.mode === 'levels') {
       this.txt(W / 2, 70, 'CHỌN MÀN', 36, '#ffd94d');
       this.txt(W / 2, 104, 'Qua màn để mở khóa màn tiếp theo · Màn 2 & 6 nhìn từ trên xuống', 16, '#bfe8ff');
@@ -138,7 +212,8 @@ export class MenuScene extends Phaser.Scene {
         'Chết mất vũ khí về súng thường. Bom hyper giữ qua các màn trên xuống.',
         'Cuối mỗi màn có TRÙM: bắn thân mất máu, điểm yếu đỏ chí mạng x3!',
         'Hết mạng mà đồng đội còn mạng dự trữ: bấm Bắn+Nhảy cùng lúc để MƯỢN 1 MẠNG.',
-        'Cảm ứng chỉ chơi 1 người. P tạm dừng · M tắt tiếng · F toàn màn hình.'];
+        'ONLINE: menu CHƠI ONLINE → TẠO PHÒNG lấy mã/link gửi bạn, bạn VÀO PHÒNG nhập mã.',
+        'Cảm ứng chơi 1 người hoặc online (mỗi người máy mình). P tạm dừng · M tắt tiếng · F toàn màn hình.'];
       lines.forEach((l, i) => this.txt(W / 2, 132 + i * 27, l, 15.5, '#eaf6ff', false));
       this.drawMenu(this.items(), 492, 46, 20);
     } else {
@@ -154,6 +229,17 @@ export class MenuScene extends Phaser.Scene {
     sfx(this, 'hit', .5); it.act();
   }
   private onKey(code: string) {
+    if (this.mode === 'join') {
+      if (/^Key[A-Z]$/.test(code) && this.joinCode.length < 6) {
+        this.joinCode += code.slice(3); this.draw(); return; }
+      if (/^Digit[0-9]$/.test(code) && this.joinCode.length < 6) {
+        this.joinCode += code.slice(5); this.draw(); return; }
+      if (code === 'Backspace') { this.joinCode = this.joinCode.slice(0, -1); this.draw(); return; }
+      if (code === 'Enter') { this.doJoin(); return; }
+      if (code === 'Escape') { closeNet(); this.goto('online'); return; }
+      return;
+    }
+    if (this.mode === 'host' && code === 'Escape') { closeNet(); this.goto('online'); return; }
     // mã bí mật kiểu Super C: Lên Lên Xuống Xuống Trái Phải Trái Phải Bắn Nhảy
     if (this.mode === 'title') {
       const norm = code === 'ArrowUp' || code === 'KeyW' ? 'U'

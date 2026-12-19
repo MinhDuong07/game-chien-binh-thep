@@ -1,16 +1,17 @@
 import Phaser from 'phaser';
-import { W, H, GY, STAGES, DIFFS, WEAPONS, ESTATS, buildStage, BuiltStage } from '../config/game';
+import { W, H, GY, STAGES, DIFFS, WEAPONS, ESTATS, BOSSES, buildStage, BuiltStage } from '../config/game';
 import { save, persist } from '../config/save';
 import { touch, toast } from '../config/touch';
 import { sfx, startMusic, stopMusic } from '../config/audio';
 import { Player, InputState } from '../entities/Player';
 import { Enemy } from '../entities/Enemy';
 import { Boss } from '../entities/Boss';
+import { net, netSend, closeNet } from '../config/net';
 
 interface PlayerRun { score: number; lives: number; nextExtra: number;
   weapon: string; weaponLv: number; rapid: boolean }
 interface RunState { continues: number; hyper: number; coop: boolean;
-  players: PlayerRun[] }
+  online?: 'host' | 'guest' | null; players: PlayerRun[] }
 export function newRun(coop: boolean): RunState {
   const d = DIFFS[save.difficulty];
   const mk = (): PlayerRun => ({ score: 0, lives: d.lives, nextExtra: 20000,
@@ -55,6 +56,15 @@ export class GameScene extends Phaser.Scene {
   private hyperFlash!: Phaser.GameObjects.Rectangle;
   private barrierGfx!: Phaser.GameObjects.Graphics;
   private burstFx!: Phaser.GameObjects.Particles.ParticleEmitter;
+  netRole: 'host' | 'guest' | null = null;
+  private snapAt = 0; private inputAt = 0; private lastSnap: any = null;
+  private ghostE: Phaser.GameObjects.Image[] = [];
+  private ghostB: Phaser.GameObjects.Image[] = [];
+  private ghostEB: Phaser.GameObjects.Image[] = [];
+  private ghostPk: { img: Phaser.GameObjects.Image; label: Phaser.GameObjects.Text }[] = [];
+  private ghostBoss: Phaser.GameObjects.Image | null = null;
+  private ghostCore: Phaser.GameObjects.Image | null = null;
+  private guestState = '';
   debugFire = false; debugMove = 0; debugJump = false; debugFire2 = false; debugMove2 = 0;
 
   constructor() { super('Game'); }
@@ -63,6 +73,9 @@ export class GameScene extends Phaser.Scene {
     this.stage = data.stage ?? 0;
     this.run = this.registry.get('run') as RunState;
     if (!this.run || !this.run.players) this.run = newRun(false);
+    this.netRole = this.run.online ?? null;
+    this.lastSnap = null; this.guestState = ''; this.ghostBoss = null; this.ghostCore = null;
+    this.ghostE = []; this.ghostB = []; this.ghostEB = []; this.ghostPk = [];
     this.built = buildStage(this.stage);
     this.topDown = this.built.mode === 'top';
     const theme = this.built.theme;
@@ -76,7 +89,7 @@ export class GameScene extends Phaser.Scene {
 
     if (this.topDown) {
       this.far = this.add.tileSprite(0, 0, W, this.built.len,
-        'td_floor' + theme).setOrigin(0).setDepth(-3);
+        this.stage === 1 ? 'td_floor1' : 'td_floor4').setOrigin(0).setDepth(-3);
       this.mid = this.far;
     } else {
       this.far = this.add.tileSprite(0, 0, W, H, 'bg' + theme + '_far')
@@ -130,9 +143,9 @@ export class GameScene extends Phaser.Scene {
       const sg = this.add.graphics().setDepth(0);
       for (const sl of this.built.slopes) {
         const topX = sl.dir > 0 ? sl.x + sl.w : sl.x;
-        sg.fillStyle(theme === 3 ? 0x9fd4e8 : 0x6e5638, 1);
+        sg.fillStyle(theme === 4 ? 0x5a4a6e : theme === 0 ? 0x8a929c : 0x6e5638, 1);
         sg.fillTriangle(sl.x, sl.y, sl.x + sl.w, sl.y, topX, sl.y - sl.h);
-        sg.lineStyle(5, theme === 3 ? 0xeaf7ff : 0x8a6f45, 1);
+        sg.lineStyle(5, theme === 4 ? 0x7dff9a : theme === 0 ? 0xd8dee6 : 0x8a6f45, 1);
         sg.lineBetween(sl.dir > 0 ? sl.x : sl.x + sl.w, sl.y, topX, sl.y - sl.h);
         sg.fillStyle(0x000000, .18);
         for (let i = 1; i < 5; i++) {
@@ -154,7 +167,7 @@ export class GameScene extends Phaser.Scene {
     // chướng ngại top-down: tường + thùng nấp phá được
     if (this.topDown) {
       for (const o of this.built.tdObstacles) {
-        const tex = o.kind === 'crate' ? 'td_crate' : 'td_wall' + theme;
+        const tex = o.kind === 'crate' ? 'td_crate' : (this.stage === 1 ? 'td_wall1' : 'td_wall4');
         const img = (o.kind === 'wall'
           ? this.add.tileSprite(o.x + o.w / 2, o.y + o.h / 2, o.w, o.h, tex)
           : this.add.image(o.x + o.w / 2, o.y + o.h / 2, tex)
@@ -166,7 +179,7 @@ export class GameScene extends Phaser.Scene {
       }
       for (const sx of [35, W - 35]) {   // tường biên hai bên
         const wall = this.add.rectangle(sx, this.built.len / 2, 70,
-          this.built.len, theme === 4 ? 0x2c4630 : 0x33424f).setDepth(3);
+          this.built.len, this.stage === 5 ? 0x3a2430 : 0x33424f).setDepth(3);
         this.physics.add.existing(wall, true); this.solids.push(wall);
       }
     }
@@ -226,9 +239,10 @@ export class GameScene extends Phaser.Scene {
       this.camMinY = cam.scrollY;
       this.physics.world.setBounds(0, 0, W, this.built.len);
     } else {
-      cam.setBounds(0, 0, this.built.len, H);
-      cam.scrollX = 0; this.camMinX = 0;
-      this.physics.world.setBounds(0, -400, this.built.len + 60, H + 900);
+      const vert = this.stage === 3;   // màn 4 leo dọc: camera cuộn lên
+      cam.setBounds(0, vert ? -560 : 0, this.built.len, vert ? H + 560 : H);
+      cam.scrollX = 0; cam.scrollY = 0; this.camMinX = 0; this.camMinY = 0;
+      this.physics.world.setBounds(0, -700, this.built.len + 60, H + 1200);
     }
     this.hyperFlash = this.add.rectangle(0, 0, W, H, 0xffffff, 0)
       .setOrigin(0).setScrollFactor(0).setDepth(55);
@@ -244,9 +258,11 @@ export class GameScene extends Phaser.Scene {
       Record<string, Phaser.Input.Keyboard.Key>;
     kb.on('keydown', (e: KeyboardEvent) => this.onKey(e.code));
     this.input.on('pointerdown', () => {
+      if (this.netRole === 'guest') { netSend({ t: 'act', a: 'begin' }); return; }
       if (this.state === 'intro' && this.time.now - this.introAt > 1000) this.beginPlay();
     });
-    const onPauseBtn = () => this.togglePause();
+    const onPauseBtn = () => this.netRole === 'guest'
+      ? netSend({ t: 'act', a: 'pause' }) : this.togglePause();
     window.addEventListener('cbt-pause', onPauseBtn);
     const onVis = () => { if (document.hidden && this.state === 'play') this.pauseGame(); };
     document.addEventListener('visibilitychange', onVis);
@@ -256,6 +272,18 @@ export class GameScene extends Phaser.Scene {
       this.scene.stop('UI');
     });
 
+    if (this.netRole === 'guest') {
+      this.physics.world.pause();
+      for (const pl of this.players) (pl.body as Phaser.Physics.Arcade.Body).enable = false;
+      net.onMessage = (m: any) => { if (m && m.t === 'snap') this.lastSnap = m; };
+    } else if (this.netRole === 'host') {
+      net.onMessage = (m: any) => this.hostAct(m);
+    }
+    if (this.netRole) net.onClose = () => {
+      this.showMsg('⚠ MẤT KẾT NỐI VỚI ĐỒNG ĐỘI!');
+      toast('Đồng đội đã ngắt kết nối');
+      if (this.state === 'play') this.pauseGame();
+    };
     this.overlay = this.add.container(0, 0).setScrollFactor(0).setDepth(60);
     this.scene.launch('UI');
     startMusic(this, this.built.theme);
@@ -300,10 +328,10 @@ export class GameScene extends Phaser.Scene {
 
   private ambient() {
     const conf: Record<number, object> = {
-      0: { tint: 0x8cdc96, speedY: { min: 24, max: 60 }, speedX: { min: -50, max: -20 } },
-      2: { tint: 0xc8f0ff, speedY: { min: 180, max: 300 }, speedX: { min: -70, max: -30 } },
-      3: { tint: 0xffffff, speedY: { min: 60, max: 130 }, speedX: { min: -46, max: -16 } },
-      4: { tint: 0x7dff9a, speedY: { min: -34, max: -12 }, speedX: { min: -22, max: 22 } },
+      2: { tint: 0x8cdc96, speedY: { min: 24, max: 60 }, speedX: { min: -50, max: -20 } },
+      3: { tint: 0x9fe8c8, speedY: { min: 40, max: 90 }, speedX: { min: -30, max: -10 } },
+      6: { tint: 0xff9ae0, speedY: { min: -34, max: -12 }, speedX: { min: -22, max: 22 } },
+      7: { tint: 0x7dff9a, speedY: { min: -34, max: -12 }, speedX: { min: -22, max: 22 } },
     };
     const c = conf[this.built.theme];
     if (!c) return;
@@ -322,7 +350,11 @@ export class GameScene extends Phaser.Scene {
 
   private readInput(idx = 0): InputState {
     const k = this.keys;
-    const solo = !this.run.coop;
+    const solo = !this.run.coop || this.netRole === 'guest';
+    if (idx === 1 && this.netRole === 'host')
+      return { ...net.remoteInput, shoot: net.remoteInput.shoot || this.debugFire2,
+        right: net.remoteInput.right || this.debugMove2 > 0,
+        left: net.remoteInput.left || this.debugMove2 < 0 };
     let inp: InputState;
     if (idx === 0) {
       inp = {
@@ -700,7 +732,7 @@ export class GameScene extends Phaser.Scene {
     this.explodeAt(p.x, p.y - (this.topDown ? 0 : 28));
     sfx(this, 'boom', .8); sfx(this, 'death');
     p.anims.stop();
-    if (!this.topDown) p.setTexture('player', 10);
+    if (!this.topDown) { p.rotation = 0; p.setOrigin(.5, 1); p.setTexture(p.idx ? 'player2' : 'player', 10); }
     p.arm.setVisible(false); p.muzzle.setVisible(false);
     if (fell) p.setVisible(false);
     if (this.topDown) p.setVelocity(0, 0);
@@ -773,6 +805,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   update(time: number, delta: number) {
+    if (this.netRole === 'guest') { this.guestUpdate(time); return; }
     const cam = this.cameras.main;
     for (const ws of this.waterSprites) ws.tilePositionX += delta * .045;
     if (!this.topDown) {
@@ -885,6 +918,13 @@ export class GameScene extends Phaser.Scene {
       if (cam.scrollX < this.camMinX - 2) cam.scrollX = this.camMinX - 2;
       for (const p of this.alivePlayers())
         p.x = Phaser.Math.Clamp(p.x, cam.scrollX + 26, cam.scrollX + W - 26);
+      if (this.stage === 3) {   // leo dọc: camera chỉ cuộn lên
+        const midY = this.alivePlayers().reduce((a, p) => a + p.y, 0) /
+          Math.max(1, this.alivePlayers().length);
+        const ty = Phaser.Math.Clamp(midY - H * .55, -560, 0);
+        this.camMinY = Math.min(this.camMinY, ty);
+        cam.scrollY += (this.camMinY - cam.scrollY) * .1;
+      } else cam.scrollY = 0;
     }
 
     // ---- sinh địch ----
@@ -909,7 +949,7 @@ export class GameScene extends Phaser.Scene {
       for (const c of this.built.carriers)
         if (!c.done && maxX > c.x - 620) {
           c.done = true;
-          this.spawnEnemy('carrier', cam.scrollX + W + 60, 130, c.letter);
+          this.spawnEnemy('carrier', cam.scrollX + W + 60, cam.scrollY + 130, c.letter);
         }
       for (const t of this.built.trickles) {
         if (t.spawned >= t.max || maxX < t.triggerX || this.bossSpawned) continue;
@@ -921,11 +961,12 @@ export class GameScene extends Phaser.Scene {
       if (!this.bossSpawned && maxX > this.built.arenaX + 110) this.spawnBoss();
       // lính chạy tràn từ hai mép màn hình liên tục (kiểu Contra)
       if (!this.bossSpawned && time >= this.runnerAt && alive < diff.maxAlive) {
-        this.runnerAt = time + (save.difficulty === 0 ? 5200
-          : save.difficulty === 2 ? 3000 : 4000);
+        this.runnerAt = time + (save.difficulty === 0 ? 3600
+          : save.difficulty === 2 ? 1900 : 2600);
         const fromLeft = Math.random() < .35 && cam.scrollX > 200;
         this.spawnEnemy('runner',
-          fromLeft ? cam.scrollX - 40 : cam.scrollX + W + 40, GY);
+          fromLeft ? cam.scrollX - 40 : cam.scrollX + W + 40,
+          lead.y > 200 ? GY : lead.y);
       }
       this.updateTraps(time);
     }
@@ -1115,6 +1156,10 @@ export class GameScene extends Phaser.Scene {
   }
 
   private emitHud() {
+    if (this.netRole === 'host' && this.time.now >= this.snapAt) {
+      this.snapAt = this.time.now + 40;   // ~25 ảnh chụp/giây
+      netSend(this.buildSnap());
+    }
     this.game.events.emit('hud', {
       players: this.players.map((p, i) => ({
         score: this.run.players[i].score, lives: this.run.players[i].lives,
@@ -1136,33 +1181,30 @@ export class GameScene extends Phaser.Scene {
     this.overlay.removeAll(true);
     const dim = this.add.rectangle(0, 0, W, H, 0x000000, 1).setOrigin(0);
     const st = STAGES[this.stage];
-    const area = st.name.split('·')[1]?.trim() ?? st.name;
-    const t1 = this.add.text(W / 2, 150, 'STAGE ' + (this.stage + 1), {
-      fontFamily: 'Arial', fontSize: '54px', color: '#ffe27a',
-      fontStyle: 'bold' }).setOrigin(.5);
-    const t2 = this.add.text(W / 2, 212, area, {
-      fontFamily: 'Arial', fontSize: '30px', color: '#ffffff',
-      fontStyle: 'bold' }).setOrigin(.5);
-    const rest = this.run.players.map((pr, i) =>
-      (i + 1) + 'UP  ĐIỂM ' + String(pr.score).padStart(6, '0') +
-      '   REST ×' + pr.lives).join('      ');
-    const t3 = this.add.text(W / 2, 292, rest, {
-      fontFamily: 'Arial', fontSize: '21px', color: '#bfe8ff',
-      fontStyle: 'bold' }).setOrigin(.5);
-    const t4 = this.add.text(W / 2, 332, 'HI-SCORE ' +
-      String(save.high).padStart(6, '0') + '   ·   💣 HYPER ×' + this.run.hyper, {
-      fontFamily: 'Arial', fontSize: '19px', color: '#ffd94d' }).setOrigin(.5);
-    const d = DIFFS[save.difficulty];
-    const t5 = this.add.text(W / 2, 386,
-      (this.topDown ? 'NHÌN TỪ TRÊN XUỐNG · Nhảy = BOM HYPER · ' : '') +
-      'Tiêu diệt ' + st.boss + '!', {
-      fontFamily: 'Arial', fontSize: '19px', color: '#eaf6ff' }).setOrigin(.5);
-    const t6 = this.add.text(W / 2, 424, 'Độ khó: ' + d.name + ' · ' + d.desc, {
-      fontFamily: 'Arial', fontSize: '16px', color: '#9fd4f2' }).setOrigin(.5);
-    const t7 = this.add.text(W / 2, 486, 'Bấm phím / chạm để bắt đầu', {
-      fontFamily: 'Arial', fontSize: '17px', color: '#ffffff' }).setOrigin(.5);
-    this.tweens.add({ targets: t7, alpha: .25, duration: 550, yoyo: true, repeat: -1 });
-    this.overlay.add([dim, t1, t2, t3, t4, t5, t6, t7]);
+    const mono = (x: number, y: number, txt: string, size: number,
+                  color = '#ffffff', origin = .5) =>
+      this.add.text(x, y, txt, { fontFamily: '"Courier New",monospace',
+        fontSize: size + 'px', color, fontStyle: 'bold' }).setOrigin(origin, .5);
+    const hi = Math.max(save.high, ...this.run.players.map(p => p.score));
+    const items = [dim,
+      mono(W / 2, 108, 'HI  SCORE', 34),
+      mono(W / 2, 152, String(hi).padStart(6, '0'), 34),
+      mono(120, 224, '1P  SCORE', 30, '#ffffff', 0),
+      mono(120, 268, String(this.run.players[0].score).padStart(6, '0'), 30, '#ffffff', 0),
+      mono(120, 312, 'REST  ' + String(this.run.players[0].lives).padStart(2, '0'), 30, '#8cdcff', 0),
+    ];
+    if (this.run.players[1]) items.push(
+      mono(W - 120, 224, '2P  SCORE', 30, '#ffffff', 1),
+      mono(W - 120, 268, String(this.run.players[1].score).padStart(6, '0'), 30, '#ffffff', 1),
+      mono(W - 120, 312, 'REST  ' + String(this.run.players[1].lives).padStart(2, '0'), 30, '#ffc4b8', 1));
+    items.push(mono(W / 2, 404, 'AREA  ' + (this.stage + 1), 38, '#ffe27a'));
+    items.push(mono(W / 2, 448, st.name.split('·')[1]?.trim() ?? '', 22, '#bfe8ff'));
+    const hint = mono(W / 2, 498,
+      (this.topDown ? 'NHÌN TỪ TRÊN XUỐNG · NHẢY = BOM HYPER · ' : '') +
+      'BẤM PHÍM / CHẠM ĐỂ BẮT ĐẦU', 16, '#9fd4f2');
+    items.push(hint);
+    this.tweens.add({ targets: hint, alpha: .25, duration: 550, yoyo: true, repeat: -1 });
+    this.overlay.add(items);
   }
   private menuItems(): Item[] {
     if (this.state === 'pause') return [
@@ -1253,7 +1295,7 @@ export class GameScene extends Phaser.Scene {
         (this.run.players[1] ? '   ĐIỂM 2P: ' + this.run.players[1].score : ''),
       'CAO NHẤT: ' + save.high,
       '',
-      '— CHIẾN BINH THÉP v3.0 —',
+      '— CHIẾN BINH THÉP v4.0 —',
       'Thiết kế & lập trình: Phaser 3 + TypeScript',
       'Đồ họa pixel-art gốc · Âm thanh tổng hợp',
       'Cảm ơn bạn đã chơi!',
@@ -1268,6 +1310,7 @@ export class GameScene extends Phaser.Scene {
     });
   }
   private activateMenu() {
+    if (this.netRole === 'guest') { netSend({ t: 'act', a: 'enter', sel: this.menuSel }); return; }
     const it = this.menuItems()[this.menuSel];
     if (it) { sfx(this, 'hit', .5); it.act(); }
   }
@@ -1290,11 +1333,20 @@ export class GameScene extends Phaser.Scene {
     else if (this.state === 'pause') this.resumeGame();
   }
   private toMenu() {
+    if (this.netRole) closeNet();
     stopMusic(this);
     this.physics.world.resume();
     this.scene.start('Menu');
   }
   private onKey(code: string) {
+    if (this.netRole === 'guest' && code !== 'KeyM' && code !== 'KeyF') {
+      if (code === 'KeyP' || code === 'Escape') netSend({ t: 'act', a: 'pause' });
+      else if (code === 'ArrowUp' || code === 'KeyW') netSend({ t: 'act', a: 'up' });
+      else if (code === 'ArrowDown' || code === 'KeyS') netSend({ t: 'act', a: 'down' });
+      else if (['Enter', 'Space', 'KeyJ', 'KeyK'].includes(code))
+        netSend({ t: 'act', a: this.state === 'intro' ? 'begin' : 'enter' });
+      return;
+    }
     if (code === 'KeyM') {
       save.settings.sound = !save.settings.sound; persist();
       toast(save.settings.sound ? 'Đã bật tiếng' : 'Đã tắt tiếng'); return;
@@ -1315,6 +1367,207 @@ export class GameScene extends Phaser.Scene {
     } else if (code === 'ArrowDown' || code === 'KeyS') {
       this.menuSel = (this.menuSel + 1) % items.length; this.refreshOverlay();
     } else if (['Enter', 'Space', 'KeyJ', 'KeyK'].includes(code)) this.activateMenu();
+  }
+
+
+  // ---------------------------------------------------------- online 2 người
+  private hostAct(m: any) {
+    if (!m || m.t !== 'act') return;
+    if (m.a === 'pause') this.togglePause();
+    else if (m.a === 'begin') { if (this.time.now - this.introAt > 600) this.beginPlay(); }
+    else if (m.a === 'up' || m.a === 'down') {
+      const items = this.menuItems();
+      this.menuSel = (this.menuSel + (m.a === 'up' ? -1 : 1) + items.length) % items.length;
+      this.refreshOverlay();
+    } else if (m.a === 'enter') {
+      if (typeof m.sel === 'number') this.menuSel = m.sel;
+      if (this.state === 'intro') this.beginPlay(); else this.activateMenu();
+    }
+  }
+  private buildSnap() {
+    const cam = this.cameras.main, r = Math.round;
+    const bullets: any[] = [], ebullets: any[] = [], pickups: any[] = [];
+    this.bullets.children.each(c => { const b = c as Phaser.Physics.Arcade.Sprite;
+      if (b.active) bullets.push([b.texture.key, r(b.x), r(b.y),
+        Math.round(b.rotation * 100) / 100, Math.round(b.scaleX * 100) / 100]);
+      return true; });
+    this.ebullets.children.each(c => { const b = c as Phaser.Physics.Arcade.Sprite;
+      if (b.active) ebullets.push([b.texture.key, r(b.x), r(b.y)]); return true; });
+    this.pickups.children.each(c => { const b = c as Phaser.Physics.Arcade.Sprite;
+      if (b.active) pickups.push([r(b.x), r(b.y), b.getData('letter')]); return true; });
+    return { t: 'snap', stage: this.stage, state: this.state,
+      menuSel: this.menuSel, continues: this.run.continues, hyper: this.run.hyper,
+      camX: r(cam.scrollX), camY: r(cam.scrollY),
+      msg: this.time.now < this.msgUntil ? this.msg : '',
+      players: this.players.map((p, i) => ({ x: r(p.x), y: r(p.y), face: p.face,
+        prone: p.prone, dead: p.dead, frame: Number(p.frame.name) || 0,
+        rot: Math.round(p.rotation * 100) / 100, alpha: p.alpha,
+        weapon: p.weapon, lv: p.weaponLv, rapid: p.rapid, hp: p.hp,
+        score: this.run.players[i].score, lives: this.run.players[i].lives,
+        barrier: this.time.now < p.barrierUntil,
+        td: p.tdDir })),
+      enemies: this.enemies.filter(e => e.active).map(e =>
+        [e.type, r(e.x), r(e.y), e.flipX ? 1 : 0, Number(e.frame.name) || 0,
+         Math.round(e.rotation * 100) / 100]),
+      bullets, ebullets, pickups,
+      sensors: this.sensors.map(v => [r(v.img.x), r(v.img.y), v.letter]),
+      blocks: this.blocks.filter(b => b.active).map(b => r(b.x) + ',' + r(b.y)),
+      boss: this.boss ? { x: r(this.boss.x), y: r(this.boss.y), hp: this.boss.hp,
+        max: this.boss.max, dead: this.boss.dead, shield: this.boss.shield,
+        coreX: r(this.boss.core.x), coreY: r(this.boss.core.y) } : null };
+  }
+  private guestUpdate(time: number) {
+    // gửi phím của mình ~30 lần/giây (khách là 2P)
+    if (time >= this.inputAt) {
+      this.inputAt = time + 33;
+      netSend({ t: 'input', inp: this.readInput(0) });
+    }
+    const s = this.lastSnap;
+    if (!s) { this.emitHud(); return; }
+    if (s.stage !== this.stage) {
+      s.players.forEach((sp: any, i: number) => {
+        const pr = this.run.players[i]; if (!pr) return;
+        pr.score = sp.score; pr.lives = sp.lives; pr.weapon = sp.weapon;
+        pr.weaponLv = sp.lv; pr.rapid = sp.rapid;
+      });
+      this.run.hyper = s.hyper; this.run.continues = s.continues;
+      this.scene.restart({ stage: s.stage });
+      return;
+    }
+    this.run.hyper = s.hyper; this.run.continues = s.continues;
+    this.menuSel = s.menuSel;
+    const cam = this.cameras.main;
+    cam.scrollX += (s.camX - cam.scrollX) * .5;
+    cam.scrollY += (s.camY - cam.scrollY) * .5;
+    if (!this.topDown) {
+      this.far.tilePositionX = cam.scrollX * .18;
+      this.mid.tilePositionX = cam.scrollX * .45;
+    }
+    // người chơi (nội suy mượt; 2P của mình dự đoán nhẹ theo phím)
+    const myInp = this.readInput(0);
+    s.players.forEach((sp: any, i: number) => {
+      const p = this.players[i]; if (!p) return;
+      const pr = this.run.players[i];
+      pr.score = sp.score; pr.lives = sp.lives;
+      p.weapon = sp.weapon; p.weaponLv = sp.lv; p.rapid = sp.rapid; p.hp = sp.hp;
+      p.dead = sp.dead; p.face = sp.face; p.tdDir = sp.td;
+      let tx = sp.x, ty = sp.y;
+      if (i === 1 && !sp.dead) {   // dự đoán nhẹ cho nhân vật của khách
+        tx += ((myInp.right ? 1 : 0) - (myInp.left ? 1 : 0)) * 26;
+        if (this.topDown) ty += ((myInp.down ? 1 : 0) - (myInp.up ? 1 : 0)) * 26;
+      }
+      p.x += (tx - p.x) * .55; p.y += (ty - p.y) * .55;
+      p.setFlipX(sp.face < 0); p.setAlpha(sp.dead ? .35 : sp.alpha);
+      p.setVisible(!sp.dead || sp.alpha > 0);
+      if (this.topDown) { p.setFrame(sp.frame); p.arm.setVisible(false); }
+      else if (sp.prone) {
+        p.setTexture(i ? 'player2_prone' : 'player_prone'); p.rotation = 0;
+        p.setOrigin(.5, 1);
+        p.arm.setVisible(true).setPosition(p.x + sp.face * 20, p.y - 18)
+          .setRotation(sp.face > 0 ? 0 : Math.PI).setFlipY(sp.face < 0);
+      } else {
+        p.setTexture(i ? 'player2' : 'player', sp.frame);
+        p.rotation = sp.rot; p.setOrigin(.5, sp.rot ? .5 : 1);
+        p.arm.setVisible(!sp.rot).setPosition(p.x + sp.face * 9, p.y - 61)
+          .setRotation(sp.face > 0 ? 0 : Math.PI).setFlipY(sp.face < 0);
+      }
+      p.muzzle.setVisible(false);
+    });
+    // địch / đạn / vật phẩm: bể hình ảnh ma theo ảnh chụp host
+    const tdTex: Record<string, string> = { runner: 'td_runner',
+      shooter: 'td_shooter', sniper: 'td_shooter', turret: 'td_turret',
+      tank: 'td_tank', hopper: 'td_hopper', spitter: 'td_spitter',
+      drone: 'drone', carrier: 'carrier' };
+    const pool = (arr: Phaser.GameObjects.Image[], n: number, tex: string) => {
+      while (arr.length < n) arr.push(this.add.image(0, 0, tex).setDepth(18));
+      arr.forEach((im, i) => im.setVisible(i < n));
+      return arr;
+    };
+    pool(this.ghostE, s.enemies.length, 'runner').forEach((im, i) => {
+      const e = s.enemies[i]; if (!e) return;
+      const tex = this.topDown ? (tdTex[e[0]] ?? 'td_runner') : e[0];
+      im.setTexture(tex, e[4]).setOrigin(.5, this.topDown ? .5 : 1)
+        .setFlipX(!!e[3]).setRotation(e[5] || 0);
+      im.x += (e[1] - im.x) * .6; im.y += (e[2] - im.y) * .6;
+      if (Math.abs(e[1] - im.x) > 240) { im.x = e[1]; im.y = e[2]; }
+    });
+    pool(this.ghostB, s.bullets.length, 'bullet').forEach((im, i) => {
+      const b = s.bullets[i]; if (!b) return;
+      im.setTexture(b[0]).setDepth(24).setPosition(b[1], b[2])
+        .setRotation(b[3]).setScale(b[4]);
+    });
+    pool(this.ghostEB, s.ebullets.length, 'ebullet').forEach((im, i) => {
+      const b = s.ebullets[i]; if (!b) return;
+      im.setTexture(b[0]).setDepth(24).setPosition(b[1], b[2]);
+    });
+    while (this.ghostPk.length < s.pickups.length) {
+      const img = this.add.image(0, 0, 'pickup').setDepth(14);
+      const label = this.add.text(0, 0, '', { fontFamily: 'Arial',
+        fontSize: '15px', color: '#ffffff', fontStyle: 'bold' })
+        .setOrigin(.5).setDepth(15);
+      this.ghostPk.push({ img, label });
+    }
+    this.ghostPk.forEach((g, i) => {
+      const pk = s.pickups[i];
+      g.img.setVisible(!!pk); g.label.setVisible(!!pk);
+      if (pk) { g.img.setTexture(pk[2] === 'H' ? 'hyper' : 'pickup')
+        .setPosition(pk[0], pk[1]); g.label.setText(pk[2]).setPosition(pk[0], pk[1]); }
+    });
+    const aliveSensors = new Set(s.sensors.map((v: any) => v[0] + ',' + v[1]));
+    for (const sen of this.sensors) {
+      const on = aliveSensors.has(Math.round(sen.img.x) + ',' + Math.round(sen.img.y));
+      sen.img.setVisible(on); sen.label.setVisible(on);
+    }
+    const aliveBlocks = new Set(s.blocks);
+    for (const b of this.blocks)
+      b.setVisible(aliveBlocks.has(Math.round(b.x) + ',' + Math.round(b.y)));
+    if (s.boss && !this.ghostBoss) {
+      this.ghostBoss = this.add.image(s.boss.x, s.boss.y, BOSSES[this.stage].tex)
+        .setDepth(16).setOrigin(.5, this.topDown || this.stage === 0 ? .5 : 1);
+      this.ghostCore = this.add.image(s.boss.coreX, s.boss.coreY, 'core')
+        .setDepth(17).setDisplaySize(80, 80);
+    }
+    if (this.ghostBoss) {
+      this.ghostBoss.setVisible(!!s.boss)
+        .setPosition(s.boss?.x ?? 0, s.boss?.y ?? 0)
+        .setAlpha(s.boss?.dead ? .45 : 1);
+      this.ghostCore?.setVisible(!!s.boss && !s.boss.dead)
+        .setPosition(s.boss?.coreX ?? 0, s.boss?.coreY ?? 0)
+        .setAlpha(s.boss?.shield ? .3 : 1);
+    }
+    // khiên + thông báo + trạng thái modal đồng bộ từ host
+    this.barrierGfx.clear();
+    s.players.forEach((sp: any, i: number) => {
+      if (!sp.barrier) return;
+      const p = this.players[i];
+      this.barrierGfx.lineStyle(3, 0x6ef3ff, .8);
+      if (this.topDown) this.barrierGfx.strokeCircle(p.x, p.y, 42);
+      else this.barrierGfx.strokeEllipse(p.x, p.y - 30, 84, 100);
+    });
+    if (s.msg) { this.msg = s.msg; this.msgUntil = time + 300; }
+    if (s.state !== this.guestState) {
+      this.guestState = s.state; this.state = s.state;
+      if (s.state === 'play') { this.overlay.removeAll(true);
+        document.body.classList.add('playing'); }
+      else if (s.state === 'intro') this.showIntro();
+      else if (s.state === 'pause') { document.body.classList.remove('playing');
+        this.refreshOverlay(); }
+      else if (s.state === 'gameover') this.showEnd(false);
+      else if (s.state === 'victory') this.showEnd(true);
+    } else if ((s.state === 'pause' || s.state === 'gameover') &&
+               this.menuSel !== (this as any)._guestSel) {
+      (this as any)._guestSel = this.menuSel; this.refreshOverlay();
+    }
+    this.emitHudGuest(s);
+  }
+  private emitHudGuest(s: any) {
+    this.game.events.emit('hud', {
+      players: s.players.map((sp: any) => ({ score: sp.score, lives: sp.lives,
+        hp: sp.hp, weapon: sp.weapon, weaponLv: sp.lv, rapid: sp.rapid })),
+      showHp: DIFFS[save.difficulty].hp > 1, stage: this.stage,
+      hyper: s.hyper, bossHp: s.boss && !s.boss.dead ? s.boss.hp : 0,
+      bossMax: s.boss && !s.boss.dead ? s.boss.max : 0,
+      msg: this.time.now < this.msgUntil ? this.msg : '' });
   }
 
   // ---------------------------------------------------------- móc kiểm thử
@@ -1356,7 +1609,7 @@ export class GameScene extends Phaser.Scene {
   debugHyper(idx = 0) { this.fireHyper(this.players[idx]); }
   debugState() {
     return { state: this.state, stage: this.stage, topDown: this.topDown,
-      coop: this.run.coop, hyper: this.run.hyper,
+      coop: this.run.coop, online: this.netRole, netConnected: net.connected, hyper: this.run.hyper,
       score: this.run.players[0].score, lives: this.run.players[0].lives,
       px: Math.round(this.player.x), py: Math.round(this.player.y),
       vx: Math.round(this.player.body!.velocity.x),

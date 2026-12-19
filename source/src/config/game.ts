@@ -1,28 +1,28 @@
 export const W = 960, H = 540, GY = 470;
-export const VERSION = 'v3.0 · Phaser Engine';
+export const VERSION = 'v4.0 · Phaser Engine';
 
 export interface Diff { name: string; hp: number; lives: number; enemyFire: number;
   enemySpeed: number; maxAlive: number; desc: string }
 export const DIFFS: Diff[] = [
-  { name: 'Dễ', hp: 3, lives: 5, enemyFire: 1.5, enemySpeed: .85, maxAlive: 6,
+  { name: 'Dễ', hp: 3, lives: 5, enemyFire: 1.5, enemySpeed: .85, maxAlive: 7,
     desc: '3 tim, 5 mạng, địch bắn chậm' },
-  { name: 'Thường', hp: 1, lives: 3, enemyFire: 1, enemySpeed: 1, maxAlive: 9,
+  { name: 'Thường', hp: 1, lives: 3, enemyFire: 1, enemySpeed: 1, maxAlive: 10,
     desc: 'Kinh điển: 1 phát trúng là mất mạng' },
-  { name: 'Khó', hp: 1, lives: 3, enemyFire: .65, enemySpeed: 1.2, maxAlive: 12,
+  { name: 'Khó', hp: 1, lives: 3, enemyFire: .65, enemySpeed: 1.2, maxAlive: 13,
     desc: 'Địch nhanh, đông và bắn dày' },
 ];
 
 export interface StageCfg { name: string; boss: string; len: number;
   mode: 'side' | 'top'; theme: number }
 export const STAGES: StageCfg[] = [
-  { name: 'MÀN 1 · CĂN CỨ NGOÀI', boss: 'TRỰC THĂNG CHIẾN ĐẤU', len: 5600, mode: 'side', theme: 1 },
-  { name: 'MÀN 2 · TRONG CĂN CỨ', boss: 'XE TĂNG BỌC THÉP', len: 3600, mode: 'top', theme: 1 },
-  { name: 'MÀN 3 · RỪNG NHIỆT ĐỚI', boss: 'PHÁO ĐÀI RỪNG', len: 5600, mode: 'side', theme: 0 },
-  { name: 'MÀN 4 · NÚI THÁC', boss: 'TƯỢNG ĐÁ CỔ', len: 6000, mode: 'side', theme: 2 },
-  { name: 'MÀN 5 · VÙNG TUYẾT', boss: 'LÒ NĂNG LƯỢNG', len: 6200, mode: 'side', theme: 3 },
-  { name: 'MÀN 6 · TỔ QUÁI', boss: 'QUÁI MẸ TỔ', len: 3800, mode: 'top', theme: 4 },
-  { name: 'MÀN 7 · NHÀ CHỨA', boss: 'LÕI NHÀ CHỨA', len: 6000, mode: 'side', theme: 1 },
-  { name: 'MÀN 8 · HANG Ổ CUỐI', boss: 'MẸ NGOÀI HÀNH TINH', len: 6400, mode: 'side', theme: 4 },
+  { name: 'MÀN 1 · KHU CĂN CỨ', boss: 'TRỰC THĂNG CHIẾN ĐẤU', len: 5600, mode: 'side', theme: 0 },
+  { name: 'MÀN 2 · TRONG CĂN CỨ', boss: 'XE TĂNG PHÁO ĐÀI', len: 3600, mode: 'top', theme: 1 },
+  { name: 'MÀN 3 · RỪNG NHIỆT ĐỚI', boss: 'PHÁO ĐÀI RỪNG', len: 5600, mode: 'side', theme: 2 },
+  { name: 'MÀN 4 · HANG ĐỘNG LEO CAO', boss: 'MÁY LÕI XANH', len: 6000, mode: 'side', theme: 3 },
+  { name: 'MÀN 5 · SƯỜN NÚI MÁY', boss: 'CỖ MÁY SƯỜN DỐC', len: 6200, mode: 'side', theme: 4 },
+  { name: 'MÀN 6 · TỔ QUÁI', boss: 'QUÁI SỌ KHỔNG LỒ', len: 3800, mode: 'top', theme: 5 },
+  { name: 'MÀN 7 · KHU HỮU CƠ TÍM', boss: 'TIM MẮT NGOÀI HÀNH TINH', len: 6000, mode: 'side', theme: 6 },
+  { name: 'MÀN 8 · LÕI NGOÀI HÀNH TINH', boss: 'MẸ NGOÀI HÀNH TINH', len: 6400, mode: 'side', theme: 7 },
 ];
 
 export interface Weapon { name: string; cd: number; speed: number; dmg: number; sfx: string }
@@ -36,14 +36,14 @@ export const WEAPONS: Record<string, Weapon> = {
 
 /** Boss v3: thân nhận sát thương, điểm yếu chí mạng x3. pattern = kiểu đòn. */
 export const BOSSES = [
-  { tex: 'boss_heli', w: 280, h: 220, hp: 27, pattern: 0, tint: 0xffffff, scale: 1 },
-  { tex: 'td_boss_tank', w: 260, h: 200, hp: 46, pattern: 1, tint: 0xffffff, scale: 1 },
-  { tex: 'boss0', w: 190, h: 300, hp: 36, pattern: 0, tint: 0xffffff, scale: 1 },
-  { tex: 'boss2', w: 200, h: 340, hp: 54, pattern: 2, tint: 0xffffff, scale: 1 },
-  { tex: 'boss3', w: 220, h: 310, hp: 66, pattern: 3, tint: 0xffffff, scale: 1 },
-  { tex: 'td_boss_alien', w: 260, h: 220, hp: 76, pattern: 4, tint: 0xffffff, scale: 1 },
-  { tex: 'boss1', w: 210, h: 320, hp: 80, pattern: 1, tint: 0xffc9a3, scale: 1.08 },
-  { tex: 'boss4', w: 230, h: 350, hp: 96, pattern: 4, tint: 0xffffff, scale: 1.12 },
+  { tex: 'boss_s1', w: 320, h: 220, hp: 30, pattern: 0, tint: 0xffffff, scale: 1 },
+  { tex: 'boss_s2', w: 300, h: 240, hp: 48, pattern: 1, tint: 0xffffff, scale: 1 },
+  { tex: 'boss_s3', w: 260, h: 340, hp: 42, pattern: 0, tint: 0xffffff, scale: 1 },
+  { tex: 'boss_s4', w: 240, h: 340, hp: 56, pattern: 2, tint: 0xffffff, scale: 1 },
+  { tex: 'boss_s5', w: 280, h: 300, hp: 64, pattern: 3, tint: 0xffffff, scale: 1 },
+  { tex: 'boss_s6', w: 340, h: 300, hp: 80, pattern: 4, tint: 0xffffff, scale: 1 },
+  { tex: 'boss_s7', w: 240, h: 320, hp: 86, pattern: 4, tint: 0xffffff, scale: 1 },
+  { tex: 'boss_s8', w: 260, h: 360, hp: 100, pattern: 4, tint: 0xffffff, scale: 1 },
 ];
 
 export const ESTATS: Record<string, { hp: number; score: number }> = {
@@ -173,7 +173,7 @@ function stage1(): Layout {           // RỪNG — theo Contra màn 1: rừng, 
   L.plat(3560, 382, 230); L.plat(3860, 296, 220);
   L.enemy('sniper', 3960, 296);
   L.bridge(3960, 500, [4190]);                        // cầu thứ hai qua sông
-  L.enemy('runner', 4330);
+  L.enemy('runner', 4330); L.trickle(3000, 'drone', 2100, 4600, 4, 300); L.enemy('drone', 2600, 300);
   L.carrier(3980, 'S'); L.carrier(4180, 'S');         // S trùng trước boss -> Lv2
   L.ground(4460, 1140);                               // sân pháo đài phẳng, trống
   L.bunker(4580, 'M');
@@ -213,38 +213,28 @@ function stage2(): Layout {           // CĂN CỨ — lối đi kim loại, ph�
   return L;                                           // arena: 5040..6000
 }
 
-function stage3(): Layout {           // THÁC NƯỚC — leo bậc đá lên cao từng đoạn
+function stage3(): Layout {           // HANG ĐỘNG — leo dọc lên cao kiểu màn 4 video
   const L = new Layout();
-  L.ground(0, 1250);
+  L.ground(0, 1500);
   L.enemy('runner', 660); L.enemy('shooter', 980);
   L.carrier(520, 'L'); L.carrier(760, 'L');
-  L.slope(1090, 160, 60, 1);                          // dốc đá leo lên gờ
-  L.ledge(1250, 410, 230);                            // bậc đá leo lên
-  L.ledge(1530, 340, 230);
-  L.ledge(1810, 270, 260);
-  L.enemy('turret', 1420, 410);                       // pháo trên bậc thấp
-  L.enemy('shooter', 1680, 340);
-  L.enemy('sniper', 1980, 270);                       // bắn tỉa trên đỉnh bậc
-  L.plat(2140, 200, 210);                             // bục cao nhất, nhảy xuống hồ
-  L.bridge(2350, 480, [2560]);                        // cầu qua hồ chân thác
-  L.enemy('runner', 2700);
-  L.ground(2830, 1170);
-  L.ledge(2980, 382, 280);
-  L.enemy('turret', 3160, 382);
-  L.plat(3340, 296, 230);
-  L.enemy('shooter', 3480, 296);
-  L.crate(3660);
-  L.bunker(3900, 'F');
-  L.enemy('sniper', 3950, 340);
-  L.ground(4000, 2000);
-  L.enemy('runner', 4120); L.enemy('runner', 4200); L.enemy('drone', 4280, 250);
-  L.trap('rock', 4300); L.trap('rock', 4700); L.slope(4520, 140, 60, 1);
-  L.enemy('turret', 4480);                            // xa tường bunker, làn trống
-  L.carrier(4180, 'M'); L.carrier(4380, 'M');
-  L.ledge(4660, 410, 210);                            // leo bậc cuối trước boss
-  L.ledge(4920, 340, 150);
-  L.enemy('shooter', 4780, 410);
-  return L;                                           // arena: 5040..6000, sân phẳng
+  L.enemy('turret', 1340);                            // pháo cuối bãi hang, làn trống
+  // đoạn leo dọc: bục xanh zigzag lên tới y=-280, camera cuộn lên
+  L.plat(1560, 382, 240); L.plat(1880, 296, 240); L.plat(2200, 210, 240);
+  L.plat(2520, 124, 240); L.plat(2840, 38, 240); L.plat(3160, -48, 240);
+  L.plat(3480, -134, 240); L.plat(3800, -220, 280);
+  L.enemy('sniper', 2320, 210); L.enemy('shooter', 2960, 38);
+  L.enemy('turret', 3600, -134); L.enemy('drone', 2700, -60);
+  L.sensors.push({ x: 3920, y: -290, letter: 'F' });  // cảm biến trên vách đỉnh
+  L.trickle(3980, 'drone', 2400, 5200, 3, -40);       // mắt đỏ bay vòng khi leo
+  // tụt xuống sân boss
+  L.plat(4160, -120, 220); L.plat(4440, -20, 220); L.plat(4720, 90, 220);
+  L.enemy('shooter', 4830, 90);
+  L.ground(4380, 1620);
+  L.enemy('runner', 4560); L.trap('rock', 4750);
+  L.carrier(4520, 'M'); L.carrier(4720, 'M');
+  L.bunker(5120, 'B');
+  return L;                                           // arena: 5040..6000
 }
 
 function stage4(): Layout {           // TUYẾT / NĂNG LƯỢNG — bậc băng, nhà chứa, pháo trên gờ
@@ -314,7 +304,7 @@ function stageBaseOut(): Layout {     // MÀN 1 CĂN CỨ NGOÀI — sân bê t�
   L.carrier(500, 'S'); L.carrier(740, 'S');           // S rồi S trùng -> Lv2 sớm
   L.enemy('turret', 1460);                            // pháo mặt đất, làn trống
   L.crate(1240);
-  L.ledge(1700, 410, 240); L.ledge(1990, 340, 240);   // bậc lên tường căn cứ
+  L.slope(1520, 180, 60, 1); L.ledge(1700, 410, 240); L.slope(1820, 170, 70, 1); L.ledge(1990, 340, 240); // dốc mái căn cứ
   L.enemy('sniper', 2140, 340); L.enemy('runner', 1900);
   L.ground(2230, 1370);
   L.bunker(2720, 'M'); L.enemy('shooter', 2770, 340);
