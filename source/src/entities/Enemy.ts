@@ -1,0 +1,135 @@
+import Phaser from 'phaser';
+import { ESTATS, Diff } from '../config/game';
+
+export interface EnemyCtx {
+  playerX: number; playerY: number; playerDead: boolean; diff: Diff; stage: number;
+  fire: (e: Enemy, speed: number, ang: number, grav?: number) => void;
+}
+
+export class Enemy extends Phaser.Physics.Arcade.Sprite {
+  type: string; hp: number; letter: string | null;
+  private fireAt = 0; private aiState = 0; private aimAng = 0;
+  private baseY = 0; private bornAt = 0;
+  laser?: Phaser.GameObjects.Graphics;
+  arm?: Phaser.GameObjects.Image;
+
+  constructor(scene: Phaser.Scene, type: string, x: number, y: number,
+              hard: boolean, letter?: string) {
+    const tex = type === 'turret' ? 'turret' : type === 'drone' ? 'drone'
+      : type === 'carrier' ? 'carrier' : type;
+    super(scene, x, y, tex, 0);
+    this.type = type; this.letter = letter ?? null;
+    this.hp = ESTATS[type].hp + (hard && ESTATS[type].hp > 1 ? 1 : 0);
+    scene.add.existing(this); scene.physics.add.existing(this);
+    this.setOrigin(.5, 1).setDepth(18);
+    const b = this.body as Phaser.Physics.Arcade.Body;
+    switch (type) {
+      case 'runner': case 'shooter': case 'sniper':
+        b.setSize(20, 48).setOffset(22, 24); break;
+      case 'turret': b.setSize(44, 52).setOffset(14, 12); b.setAllowGravity(false); break;
+      case 'drone': b.setSize(40, 30).setOffset(12, 14); b.setAllowGravity(false);
+        this.baseY = Math.min(y - 140, 250); this.y = this.baseY; break;
+      case 'carrier': b.setSize(56, 30).setOffset(14, 12); b.setAllowGravity(false);
+        this.y = 118; b.setVelocityX(-138); break;
+      case 'hopper': b.setSize(36, 40).setOffset(10, 14); break;
+      case 'spitter': b.setSize(42, 58).setOffset(11, 16); break;
+    }
+    if (type === 'shooter' || type === 'spitter' || type === 'sniper')
+      b.setImmovable(true);
+    if (type === 'runner') this.play('runner-run');
+    if (type === 'hopper') this.play('hopper-hop');
+    if (type === 'spitter') this.play('spitter-pulse');
+    this.bornAt = scene.time.now;
+    this.fireAt = scene.time.now + 900 + Math.random() * 900;
+    if (type === 'sniper') this.laser = scene.add.graphics().setDepth(17);
+    if (['runner','shooter','sniper'].includes(type))
+      this.arm = scene.add.image(x, y - 47, 'arm').setOrigin(.1, .5).setDepth(19);
+  }
+
+  private aimed(ctx: EnemyCtx) {
+    return Math.atan2((ctx.playerY - 26) - (this.y - 30), ctx.playerX - this.x);
+  }
+  private schedule(ctx: EnemyCtx, mul = 1) {
+    this.fireAt = this.scene.time.now +
+      (1500 + Math.random() * 950) * ctx.diff.enemyFire * mul;
+  }
+
+  updateEnemy(time: number, ctx: EnemyCtx) {
+    const b = this.body as Phaser.Physics.Arcade.Body, d = ctx.diff;
+    const dist = Math.abs(ctx.playerX - this.x);
+    const dir = ctx.playerX > this.x ? 1 : -1;
+    if (this.type !== 'carrier') this.setFlipX(dir < 0);
+    if (this.arm) {
+      const ang = this.type === 'sniper' && this.aiState === 1 ? this.aimAng
+        : this.type === 'runner' ? (dir > 0 ? .22 : Math.PI - .22)
+        : this.aimed(ctx);
+      this.arm.setPosition(this.x + dir * 7, this.y - 47)
+        .setRotation(ang).setFlipY(dir < 0);
+    }
+    switch (this.type) {
+      case 'runner':
+        b.setVelocityX(dir * 95 * d.enemySpeed);
+        if (b.blocked.down && Math.abs(b.velocity.x) < 8 &&
+            Math.floor((time - this.bornAt) / 800) !==
+            Math.floor((time - this.bornAt - 16) / 800)) b.setVelocityY(-540);
+        break;
+      case 'shooter': case 'spitter':
+        if (dist < 560 && !ctx.playerDead && time >= this.fireAt) {
+          this.schedule(ctx);
+          if (this.type === 'spitter') ctx.fire(this, 320, this.aimed(ctx) - .45, 620);
+          else ctx.fire(this, 270, this.aimed(ctx));
+        }
+        break;
+      case 'turret':
+        if (dist < 600 && !ctx.playerDead && time >= this.fireAt) {
+          this.schedule(ctx, .8);
+          const a = this.aimed(ctx); ctx.fire(this, 285, a);
+          if (ctx.stage >= 2) { ctx.fire(this, 285, a + .16); ctx.fire(this, 285, a - .16); }
+        }
+        break;
+      case 'sniper': {
+        this.laser?.clear();
+        if (this.aiState === 0) {
+          if (dist < 790 && !ctx.playerDead && time >= this.fireAt) {
+            this.aiState = 1; this.fireAt = time + 800;
+          }
+        } else {
+          this.aimAng = this.aimed(ctx);
+          const sx = this.x, sy = this.y - 48;
+          this.laser?.lineStyle(2, 0xff3c3c, .35 + .4 * Math.abs(Math.sin(time * .012)));
+          this.laser?.lineBetween(sx, sy, sx + Math.cos(this.aimAng) * 790,
+            sy + Math.sin(this.aimAng) * 790);
+          if (time >= this.fireAt) {
+            ctx.fire(this, 520, this.aimAng);
+            this.aiState = 0; this.fireAt = time + 2800 * d.enemyFire;
+          }
+        }
+        break;
+      }
+      case 'drone':
+        b.setVelocityX(Phaser.Math.Clamp(ctx.playerX - this.x, -1, 1) * 64 * d.enemySpeed);
+        this.y = this.baseY + Math.sin((time - this.bornAt) * .0036) * 26;
+        b.reset(this.x, this.y);
+        if (dist < 500 && !ctx.playerDead && time >= this.fireAt) {
+          this.schedule(ctx); ctx.fire(this, 260, this.aimed(ctx));
+        }
+        break;
+      case 'hopper':
+        if (b.blocked.down) {
+          b.setVelocityX(dir * 115 * d.enemySpeed);
+          if (Math.floor((time - this.bornAt) / 900) !==
+              Math.floor((time - this.bornAt - 16) / 900)) b.setVelocityY(-570);
+        }
+        break;
+      case 'carrier':
+        this.y = 118 + Math.sin((time - this.bornAt) * .0048) * 10;
+        b.reset(this.x, this.y);
+        break;
+    }
+  }
+  flashHit() {
+    this.setTintFill(0xffffff);
+    this.scene.time.delayedCall(70, () => { if (this.active) this.clearTint(); });
+  }
+  destroyAll() { this.laser?.destroy(); this.arm?.destroy(); this.destroy(); }
+}
