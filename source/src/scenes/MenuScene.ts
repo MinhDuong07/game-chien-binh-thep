@@ -56,7 +56,10 @@ export class MenuScene extends Phaser.Scene {
     const s = save.settings;
     switch (this.mode) {
       case 'title': return [
-        { label: '▶ CHƠI 1 NGƯỜI + ĐỒNG ĐỘI MÁY', act: () => this.startRun(0) },
+        { label: '▶ CHƠI MỚI · 1P + ĐỒNG ĐỘI MÁY',
+          act: () => this.startRun(0, null, true) },
+        ...(save.unlocked > 1 ? [{ label: '↻ TIẾP TỤC MÀN ' + save.unlocked +
+          ' · 1P + ĐỒNG ĐỘI MÁY', act: () => this.startRun(save.unlocked - 1) }] : []),
         { label: '🌐 CHƠI ONLINE 2 NGƯỜI (TẠO PHÒNG)', act: () => this.goto('online') },
         { label: 'ĐỘ KHÓ: ' + DIFFS[save.difficulty].name.toUpperCase(), act: () => {
           save.difficulty = (save.difficulty + 1) % 3; persist(); this.draw(); } },
@@ -65,7 +68,7 @@ export class MenuScene extends Phaser.Scene {
       case 'online': return [
         { label: '🏠 TẠO PHÒNG (LẤY MÃ MỜI BẠN)', act: () => this.doHost() },
         { label: '🔑 VÀO PHÒNG (NHẬP MÃ)', act: () => { this.joinCode = ''; this.netMsg = ''; this.goto('join'); } },
-        { label: '← QUAY LẠI', act: () => this.goto('title', 1) }];
+        { label: '← QUAY LẠI', act: () => this.goto('title', save.unlocked > 1 ? 2 : 1) }];
       case 'host': return [
         ...(this.netErr ? [{ label: '↻ THỬ LẠI TẠO PHÒNG', act: () => this.doHost() }] : []),
         { label: '📋 SAO CHÉP LINK MỜI', act: () => {
@@ -76,7 +79,7 @@ export class MenuScene extends Phaser.Scene {
         { label: this.netErr ? '↻ THỬ LẠI VÀO PHÒNG' : '▶ VÀO PHÒNG', act: () => this.doJoin() },
         { label: '⌫ XÓA MÃ', act: () => { this.joinCode = ''; this.draw(); } },
         { label: '← QUAY LẠI', act: () => { closeNet(); this.goto('online'); } }];
-      case 'help': return [{ label: '← QUAY LẠI', act: () => this.goto('title', 3) }];
+      case 'help': return [{ label: '← QUAY LẠI', act: () => this.goto('title', save.unlocked > 1 ? 4 : 3) }];
       case 'settings': return [
         { label: 'ÂM THANH: ' + (s.sound ? 'BẬT' : 'TẮT'), act: () => {
           s.sound = !s.sound; persist(); this.draw(); } },
@@ -92,11 +95,13 @@ export class MenuScene extends Phaser.Scene {
           s.quality = (s.quality + 1) % 3; persist(); qual.refresh(); this.draw(); } },
         { label: 'HIỆN FPS: ' + (s.showFps ? 'BẬT' : 'TẮT'), act: () => {
           s.showFps = !s.showFps; persist(); this.draw(); } },
-        { label: '← QUAY LẠI', act: () => this.goto('title', 4) }];
+        { label: '← QUAY LẠI', act: () => this.goto('title', save.unlocked > 1 ? 5 : 4) }];
     }
   }
   private goto(mode: MenuScene['mode'], sel = 0) { this.mode = mode; this.sel = sel; this.draw(); }
-  private startRun(stage: number, online: 'host' | 'guest' | null = null) {
+  private startRun(stage: number, online: 'host' | 'guest' | null = null,
+                   fresh = false) {
+    if (fresh) { save.unlocked = 1; persist(); }  // CHƠI MỚI: xóa tiến trình màn, giữ điểm cao/cài đặt
     const d = DIFFS[save.difficulty];
     const mk = () => ({ score: 0, lives: this.secret10 ? 10 : d.lives, nextExtra: 25000,
       weapon: '', weaponLv: 1, rapid: false });
@@ -174,7 +179,8 @@ export class MenuScene extends Phaser.Scene {
       this.txt(W / 2, 110, 'CHIẾN BINH THÉP', 58, '#ffd94d');
       this.txt(W - 196, 26, VERSION, 15, '#ffe27a');
       if (save.high > 0) this.txt(W / 2, 158, 'ĐIỂM CAO NHẤT: ' + save.high, 16, '#ffe27a');
-      this.drawMenu(this.items(), 216, 54, 22);
+      const n = this.items().length;
+      this.drawMenu(this.items(), n > 5 ? 200 : 216, n > 5 ? 48 : 54, n > 5 ? 20 : 22);
     } else if (this.mode === 'online') {
       this.txt(W / 2, 96, '🌐 CHƠI ONLINE 2 NGƯỜI', 38, '#ffd94d');
       this.txt(W / 2, 140, 'Hai người thật, hai máy khác nhau — tạo phòng lấy mã, gửi bạn nhập mã là chơi cùng', 16, '#bfe8ff');
@@ -211,7 +217,7 @@ export class MenuScene extends Phaser.Scene {
       this.ui.add(panel);
       this.txt(W / 2, 92, 'HƯỚNG DẪN CHƠI', 32, '#ffd94d');
       const lines = [
-        'CHƠI 1 NGƯỜI: bạn là 1P xanh (WASD/phím mũi tên · J bắn · K nhảy), 2P đỏ là ĐỒNG ĐỘI MÁY tự chơi',
+        'CHƠI MỚI / TIẾP TỤC: bạn là 1P xanh (WASD/phím mũi tên · J bắn · K nhảy), 2P đỏ là ĐỒNG ĐỘI MÁY tự chơi',
         'ONLINE 2 NGƯỜI: hai người thật hai máy, tạo phòng lấy mã gửi bạn vào chơi cùng',
         'Nhảy cao: giữ Lên+Nhảy · Nhảy thấp: Xuống+hướng+Nhảy · Nằm: giữ Xuống · Tụt bục: Xuống+Nhảy',
         'Màn 2 & 6 NHÌN TỪ TRÊN XUỐNG: di chuyển/bắn 8 hướng, không nhảy/nằm',
