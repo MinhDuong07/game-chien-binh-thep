@@ -56,10 +56,10 @@ export class MenuScene extends Phaser.Scene {
     const s = save.settings;
     switch (this.mode) {
       case 'title': return [
-        { label: '▶ CHƠI MỚI · 1P + ĐỒNG ĐỘI MÁY',
+        { label: '▶ CHƠI MỚI · 1 NGƯỜI',
           act: () => this.startRun(0, null, true) },
         ...(save.unlocked > 1 ? [{ label: '↻ TIẾP TỤC MÀN ' + save.unlocked +
-          ' · 1P + ĐỒNG ĐỘI MÁY', act: () => this.startRun(save.unlocked - 1) }] : []),
+          ' · 1 NGƯỜI', act: () => this.startRun(save.unlocked - 1) }] : []),
         { label: '🌐 CHƠI ONLINE 2 NGƯỜI (TẠO PHÒNG)', act: () => this.goto('online') },
         { label: 'ĐỘ KHÓ: ' + DIFFS[save.difficulty].name.toUpperCase(), act: () => {
           save.difficulty = (save.difficulty + 1) % 3; persist(); this.draw(); } },
@@ -105,10 +105,10 @@ export class MenuScene extends Phaser.Scene {
     const d = DIFFS[save.difficulty];
     const mk = () => ({ score: 0, lives: this.secret10 ? 10 : d.lives, nextExtra: 25000,
       weapon: '', weaponLv: 1, rapid: false });
-    // 1 người = bạn (1P) + đồng đội máy tự chơi (2P đỏ); online = 2 người thật
-    this.coop = true;
-    this.registry.set('run', { continues: 3, hyper: 1, coop: true,
-      bot: !online, online, players: [mk(), mk()] });
+    // CHƠI MỚI / TIẾP TỤC = solo 1 người (1 nhân vật); online = 2 người thật
+    this.coop = !!online;
+    this.registry.set('run', { continues: 3, hyper: 1, coop: !!online,
+      online, players: online ? [mk(), mk()] : [mk()] });
     sfx(this, 'pickup');
     this.scene.start('Game', { stage });
   }
@@ -217,21 +217,21 @@ export class MenuScene extends Phaser.Scene {
       this.ui.add(panel);
       this.txt(W / 2, 92, 'HƯỚNG DẪN CHƠI', 32, '#ffd94d');
       const lines = [
-        'CHƠI MỚI / TIẾP TỤC: bạn là 1P xanh (WASD/phím mũi tên · J bắn · K nhảy), 2P đỏ là ĐỒNG ĐỘI MÁY tự chơi',
+        'CHƠI MỚI / TIẾP TỤC: chơi 1 người, bạn là 1P xanh (WASD/phím mũi tên · J bắn · K nhảy)',
         'ONLINE 2 NGƯỜI: hai người thật hai máy, tạo phòng lấy mã gửi bạn vào chơi cùng',
         'Nhảy cao: giữ Lên+Nhảy · Nhảy thấp: Xuống+hướng+Nhảy · Nằm: giữ Xuống · Tụt bục: Xuống+Nhảy',
         'Màn 2 & 6 NHÌN TỪ TRÊN XUỐNG: di chuyển/bắn 8 hướng, không nhảy/nằm',
         'Màn trên xuống: nút B = BOM HYPER xóa sạch địch · Giữ Shift để khóa hướng bắn',
         'Cảm ứng: Cần tròn 360° trái · nút A xanh = BẮN · nút B cam = NHẢY/BOM · ❚❚ trên cùng = tạm dừng',
-        'Luật 1P/2P: cùng màn/boss; 2P địch dày hơn, màn hình chỉ cuộn khi cả hai cùng tiến',
+        'Luật 1P/2P: cùng màn/boss; online 2P địch dày hơn, màn hình chỉ cuộn khi cả hai cùng tiến',
         'Ai cầm súng S thì máu boss +33% · Mỗi 25.000 điểm +1 mạng · Hạ boss +1 mạng',
-        'Mạng/điểm/súng riêng từng người · Cục bay vũ khí = số người chơi · Continue 3 lượt chung',
+        'Cục bay vũ khí = số người chơi (1P: 1 cục, online 2P: 2 cục) · Continue 3 lượt',
         'F giữ 1-2 giây rồi thả = cầu lửa khổng lồ · B khiên bất tử 20 giây · R đạn nhanh hơn',
         'Nhặt trùng vũ khí để CỘNG DỒN lên Lv2 ★: S 3 tia→5 tia · M nhanh hơn',
         'L laser dày mạnh hơn · F cầu lửa to hơn · R bắn nhanh · B khiên · H bom hyper',
         'Chết mất vũ khí về súng thường. Bom hyper giữ qua các màn trên xuống.',
         'Cuối mỗi màn có TRÙM: bắn thân mất máu, điểm yếu đỏ chí mạng x3!',
-        'Hết mạng mà đồng đội còn mạng dự trữ: bấm Bắn+Nhảy cùng lúc để MƯỢN 1 MẠNG.',
+        'ONLINE: hết mạng mà đồng đội còn mạng dự trữ: bấm Bắn+Nhảy cùng lúc để MƯỢN 1 MẠNG.',
         'ONLINE: menu CHƠI ONLINE → TẠO PHÒNG lấy mã/link gửi bạn, bạn VÀO PHÒNG nhập mã.',
         'P tạm dừng · M tắt tiếng · F toàn màn hình.'];
       lines.forEach((l, i) => this.txt(W / 2, 132 + i * 27, l, 15.5, '#eaf6ff', false));
