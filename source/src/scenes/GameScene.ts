@@ -104,7 +104,7 @@ export class GameScene extends Phaser.Scene {
     this.built = buildStage(this.stage);
     this.topDown = this.built.mode === 'top';
     const theme = this.built.theme;
-    document.getElementById('btnJump')!.textContent = 'B';
+    this.refreshJumpBtn();
     this.state = 'intro'; this.boss = null; this.bossSpawned = false;
     this.enemies = []; this.sensors = []; this.solids = []; this.oneways = [];
     this.blocks = []; this.waterSprites = []; this.clearAt = 0; this.msg = '';
@@ -542,7 +542,7 @@ export class GameScene extends Phaser.Scene {
       if (this.run.hyper <= 0) this.showMsg('HẾT BOM HYPER! NHẶT H ĐỂ NẠP');
       return;
     }
-    this.run.hyper--;
+    this.run.hyper--; this.refreshJumpBtn();
     sfx(this, 'boom_big'); this.shake(420, .014);
     this.hyperFlash.setAlpha(qual.low ? .3 : .85);
     this.tweens.add({ targets: this.hyperFlash, alpha: 0, duration: 420 });
@@ -672,7 +672,8 @@ export class GameScene extends Phaser.Scene {
     else if (letter === 'B') {
       p.barrierUntil = this.time.now + 20000; this.showMsg('B · KHIÊN BẤT TỬ 20 GIÂY!');
     } else if (letter === 'H') {
-      this.run.hyper++; this.showMsg('💣 +1 BOM HYPER (×' + this.run.hyper + ')');
+      this.run.hyper++; this.refreshJumpBtn();
+      this.showMsg('💣 +1 BOM HYPER (×' + this.run.hyper + ')');
     } else if (p.weapon === letter && p.weaponLv < 2) {
       p.weaponLv = 2;   // cộng dồn kiểu Super Contra
       this.showMsg(letter + '★ NÂNG CẤP LV2!');
@@ -894,6 +895,63 @@ export class GameScene extends Phaser.Scene {
     const top = this.supportTop(p.x, p.y - 6, 30);
     if (top !== null && Math.abs(top - p.y) <= 26) { p.safeX = p.x; p.safeY = top; }
   }
+  /** Nút B: màn ngang = NHẢY (chữ B), màn trên-xuống KHÔNG nhảy nên
+   *  hiện thẳng 💣×số bom hyper — người chơi tưởng nút nhảy làm xe tăng nổ. */
+  private refreshJumpBtn() {
+    const el = document.getElementById('btnJump'); if (!el) return;
+    if (this.topDown) {
+      el.innerHTML = 'BOM<small>×' + this.run.hyper + '</small>';
+      el.title = 'B · Bom Hyper (còn ' + this.run.hyper + ')';
+      el.style.fontSize = '15px';
+    } else {
+      el.textContent = 'B'; el.title = 'B · Nhảy'; el.style.fontSize = '';
+    }
+  }
+  /** Điểm top-down có an toàn để hồi sinh/làm checkpoint không:
+   *  xa địch + boss, không trong tường/thùng/bẫy. */
+  private tdPointSafe(x: number, y: number, enemyDist = 230): boolean {
+    if (x < 100 || x > W - 100 || y < 90 || y > this.built.len - 70) return false;
+    if (this.boss && !this.boss.dead &&
+        Math.hypot(x - this.boss.x, y - this.boss.y) < 300) return false;
+    for (const e of this.enemies)
+      if (e.active && e.type !== 'carrier' &&
+          Math.hypot(x - e.x, y - e.y) < enemyDist) return false;
+    for (const o of this.built.tdObstacles)
+      if (x > o.x - 44 && x < o.x + o.w + 44 &&
+          y > o.y - 44 && y < o.y + o.h + 44) return false;
+    for (const t of this.built.tdTraps)
+      if (x > t.x - 40 && x < t.x + t.w + 40 &&
+          y > t.y - 40 && y < t.y + t.h + 40) return false;
+    return true;
+  }
+  /** Checkpoint top-down: tiến thêm ~400px vào vùng trống mới ghi,
+   *  chết hồi sinh ở đầu đoạn hiện tại, không dịch chuyển tới boss. */
+  private updateTdCheckpoint(p: Player) {
+    if (!this.topDown || p.dead || this.bossSpawned) return;
+    if (p.safeY - p.y >= 400 && this.tdPointSafe(p.x, p.y, 260)) {
+      p.safeX = p.x; p.safeY = p.y;
+    }
+  }
+  /** Điểm hồi sinh top-down: sân boss -> cửa vào sân (y=540, cách boss
+   *  ~240px, trong khung hình); ngoài sân -> cạnh đồng đội nếu an toàn,
+   *  không thì checkpoint đoạn hiện tại, lùi dần xuống tìm chỗ trống.
+   *  Trước đây sy=scrollY+420: chết ở sân boss (scrollY=0) hồi sinh y=420
+   *  x=480, sát ngay dưới xe tăng boss (y=300) — lỗi người chơi báo. */
+  private respawnPointTopDown(old: Player, partner?: Player): { x: number; y: number } {
+    if (this.bossSpawned) return { x: old.idx ? 540 : 420, y: 540 };
+    const tries: { x: number; y: number }[] = [];
+    if (partner && !partner.dead)
+      tries.push({ x: partner.x + (old.idx ? 70 : -70), y: partner.y + 60 },
+        { x: partner.x, y: partner.y + 90 });
+    tries.push({ x: old.safeX, y: old.safeY },
+      { x: 480, y: old.safeY }, { x: 300, y: old.safeY }, { x: 660, y: old.safeY });
+    for (const t of tries)
+      for (let dy = 0; dy <= 480; dy += 60) {
+        const y = Math.min(this.built.len - 120, t.y + dy);
+        if (this.tdPointSafe(t.x, y)) return { x: t.x, y };
+      }
+    return { x: 480, y: this.built.len - 170 };
+  }
   /** Điểm hồi sinh LUÔN có mặt đỡ: cạnh đồng đội (nếu đỡ được) ->
    *  đất an toàn gần nhất của chính mình -> bục/đất gần checkpoint nhất.
    *  Trước đây thả ở GY-190 cạnh đồng đội: màn 4 leo dọc không có đất
@@ -927,7 +985,9 @@ export class GameScene extends Phaser.Scene {
   private snapCameraTo(x: number, y: number) {
     const cam = this.cameras.main;
     if (this.topDown) {
-      this.camMinY = Phaser.Math.Clamp(y - H * .72, 0, this.built.len - H);
+      // sân boss: camera khóa scrollY=0, hồi sinh ở cửa vào vẫn trong khung
+      this.camMinY = this.bossSpawned ? 0
+        : Phaser.Math.Clamp(y - H * .72, 0, this.built.len - H);
       cam.scrollY = this.camMinY; cam.scrollX = 0; return;
     }
     if (!this.bossSpawned) {
@@ -957,15 +1017,17 @@ export class GameScene extends Phaser.Scene {
       pr.lives--;
       let sx: number, sy: number;
       if (this.topDown) {
-        sx = partner ? partner.x + 60 : 480;
-        sy = partner ? partner.y : Math.min(this.built.len - 170,
-          this.cameras.main.scrollY + 420);
+        const pt = this.respawnPointTopDown(old, partner);
+        sx = pt.x; sy = pt.y;
       } else {
         const pt = this.respawnPoint(old, partner);
         sx = pt.x; sy = pt.y;   // chân đặt đúng mặt đỡ, không thả rơi tự do
       }
       const checkpoint = old.checkpointX;
-      const safeX = sx, safeY = sy;
+      // top-down giữ checkpoint đoạn cũ (hồi sinh cạnh đồng đội không
+      // được kéo checkpoint nhảy vọt); sân boss/màn ngang lấy điểm mới
+      const safeX = this.topDown && !this.bossSpawned ? old.safeX : sx;
+      const safeY = this.topDown && !this.bossSpawned ? old.safeY : sy;
       const idx = old.idx;
       old.destroyAll();
       const p = new Player(this, sx, sy, idx, this.topDown);
@@ -1143,6 +1205,7 @@ export class GameScene extends Phaser.Scene {
         if ((inp.left && pb.blocked.left) || (inp.right && pb.blocked.right))
           p.setVelocityY(p.body!.velocity.y - 150);
         if (inp.jump && !this.prevJumpBtn[i]) this.fireHyper(p);
+        this.updateTdCheckpoint(p);
         p.x = Phaser.Math.Clamp(p.x, 86, W - 86);
         p.y = Phaser.Math.Clamp(p.y, 60, this.built.len - 50);
       } else {
@@ -1613,7 +1676,7 @@ export class GameScene extends Phaser.Scene {
     items.push(mono(W / 2, 404, 'AREA  ' + (this.stage + 1), 38, '#ffe27a'));
     items.push(mono(W / 2, 448, st.name.split('·')[1]?.trim() ?? '', 22, '#bfe8ff'));
     const hint = mono(W / 2, 498,
-      (this.topDown ? 'NHÌN TỪ TRÊN XUỐNG · NHẢY = BOM HYPER · ' : '') +
+      (this.topDown ? 'NHÌN TỪ TRÊN XUỐNG · NÚT 💣 = BOM HYPER · ' : '') +
       'BẤM PHÍM / CHẠM ĐỂ BẮT ĐẦU', 16, '#9fd4f2');
     items.push(hint);
     this.tweens.add({ targets: hint, alpha: .25, duration: 550, yoyo: true, repeat: -1 });
@@ -1712,7 +1775,7 @@ export class GameScene extends Phaser.Scene {
         (this.run.players[1] ? '   ĐIỂM 2P: ' + this.run.players[1].score : ''),
       'CAO NHẤT: ' + save.high,
       '',
-      '— CHIẾN BINH THÉP v5.0 —',
+      '— CHIẾN BINH THÉP v5.1 —',
       'Thiết kế & lập trình: Phaser 3 + TypeScript',
       'Đồ họa pixel-art gốc · Âm thanh tổng hợp',
       'Cảm ơn bạn đã chơi!',
@@ -1886,11 +1949,11 @@ export class GameScene extends Phaser.Scene {
         pr.score = sp.score; pr.lives = sp.lives; pr.weapon = sp.weapon;
         pr.weaponLv = sp.lv; pr.rapid = sp.rapid;
       });
-      this.run.hyper = s.hyper; this.run.continues = s.continues;
+      this.run.hyper = s.hyper; this.run.continues = s.continues; this.refreshJumpBtn();
       this.scene.restart({ stage: s.stage });
       return;
     }
-    this.run.hyper = s.hyper; this.run.continues = s.continues;
+    this.run.hyper = s.hyper; this.run.continues = s.continues; this.refreshJumpBtn();
     this.menuSel = s.menuSel;
     const cam = this.cameras.main;
     cam.scrollX += (s.camX - cam.scrollX) * .5;
