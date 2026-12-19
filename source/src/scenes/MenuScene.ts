@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { W, H, GY, STAGES, DIFFS, VERSION } from '../config/game';
+import { W, H, GY, DIFFS, VERSION } from '../config/game';
 import { save, persist, applyTouchSize } from '../config/save';
 import { sfx, startMusic } from '../config/audio';
 import { net, makeCode, hostRoom, joinRoom, netSend, closeNet, roomLink } from '../config/net';
@@ -8,7 +8,7 @@ import { qual } from '../config/quality';
 interface Item { label: string; act: () => void; disabled?: boolean }
 
 export class MenuScene extends Phaser.Scene {
-  private mode: 'title' | 'levels' | 'help' | 'settings' | 'online' | 'host' | 'join' = 'title';
+  private mode: 'title' | 'help' | 'settings' | 'online' | 'host' | 'join' = 'title';
   roomCode = ''; joinCode = ''; netMsg = ''; netErr = false; private guestIn = false;
   private sel = 0; coop = false; secret10 = false; private codeBuf: string[] = [];
   private ui!: Phaser.GameObjects.Container;
@@ -56,21 +56,16 @@ export class MenuScene extends Phaser.Scene {
     const s = save.settings;
     switch (this.mode) {
       case 'title': return [
-        { label: '▶ CHƠI MỚI', act: () => this.startRun(0) },
-        { label: 'NGƯỜI CHƠI: ' + (this.coop ? '2 NGƯỜI CÙNG MÁY' : '1 NGƯỜI'),
-          act: () => { this.coop = !this.coop; this.draw(); } },
+        { label: '▶ CHƠI 1 NGƯỜI + ĐỒNG ĐỘI MÁY', act: () => this.startRun(0) },
         { label: '🌐 CHƠI ONLINE 2 NGƯỜI (TẠO PHÒNG)', act: () => this.goto('online') },
-        { label: 'CHỌN MÀN', act: () => this.goto('levels') },
         { label: 'ĐỘ KHÓ: ' + DIFFS[save.difficulty].name.toUpperCase(), act: () => {
           save.difficulty = (save.difficulty + 1) % 3; persist(); this.draw(); } },
         { label: 'HƯỚNG DẪN', act: () => this.goto('help') },
-        { label: 'CÀI ĐẶT', act: () => this.goto('settings') },
-        { label: '⬇ TẢI GAME / CÀI VỀ MÁY', act: () =>
-          window.dispatchEvent(new Event('cbt-install')) }];
+        { label: 'CÀI ĐẶT', act: () => this.goto('settings') }];
       case 'online': return [
         { label: '🏠 TẠO PHÒNG (LẤY MÃ MỜI BẠN)', act: () => this.doHost() },
         { label: '🔑 VÀO PHÒNG (NHẬP MÃ)', act: () => { this.joinCode = ''; this.netMsg = ''; this.goto('join'); } },
-        { label: '← QUAY LẠI', act: () => this.goto('title', 2) }];
+        { label: '← QUAY LẠI', act: () => this.goto('title', 1) }];
       case 'host': return [
         ...(this.netErr ? [{ label: '↻ THỬ LẠI TẠO PHÒNG', act: () => this.doHost() }] : []),
         { label: '📋 SAO CHÉP LINK MỜI', act: () => {
@@ -81,13 +76,6 @@ export class MenuScene extends Phaser.Scene {
         { label: this.netErr ? '↻ THỬ LẠI VÀO PHÒNG' : '▶ VÀO PHÒNG', act: () => this.doJoin() },
         { label: '⌫ XÓA MÃ', act: () => { this.joinCode = ''; this.draw(); } },
         { label: '← QUAY LẠI', act: () => { closeNet(); this.goto('online'); } }];
-      case 'levels': {
-        const items: Item[] = STAGES.map((st, i) => ({
-          label: (i + 1 <= save.unlocked ? '' : '🔒 ') + st.name,
-          disabled: i + 1 > save.unlocked, act: () => this.startRun(i) }));
-        items.push({ label: '← QUAY LẠI', act: () => this.goto('title', 1) });
-        return items;
-      }
       case 'help': return [{ label: '← QUAY LẠI', act: () => this.goto('title', 3) }];
       case 'settings': return [
         { label: 'ÂM THANH: ' + (s.sound ? 'BẬT' : 'TẮT'), act: () => {
@@ -112,8 +100,10 @@ export class MenuScene extends Phaser.Scene {
     const d = DIFFS[save.difficulty];
     const mk = () => ({ score: 0, lives: this.secret10 ? 10 : d.lives, nextExtra: 25000,
       weapon: '', weaponLv: 1, rapid: false });
-    this.registry.set('run', { continues: 3, hyper: 1, coop: this.coop, online,
-      players: this.coop ? [mk(), mk()] : [mk()] });
+    // 1 người = bạn (1P) + đồng đội máy tự chơi (2P đỏ); online = 2 người thật
+    this.coop = true;
+    this.registry.set('run', { continues: 3, hyper: 1, coop: true,
+      bot: !online, online, players: [mk(), mk()] });
     sfx(this, 'pickup');
     this.scene.start('Game', { stage });
   }
@@ -181,13 +171,10 @@ export class MenuScene extends Phaser.Scene {
     this.ui.removeAll(true);
     this.add; // (giữ tree-shaking yên)
     if (this.mode === 'title') {
-      this.txt(W / 2, 92, 'CHIẾN BINH THÉP', 58, '#ffd94d');
-      this.txt(W / 2, 138, '8 MÀN · CUỘN NGANG + NHÌN TỪ TRÊN XUỐNG · ONLINE 2 NGƯỜI', 18, '#bfe8ff');
+      this.txt(W / 2, 110, 'CHIẾN BINH THÉP', 58, '#ffd94d');
       this.txt(W - 196, 26, VERSION, 15, '#ffe27a');
-      if (save.high > 0) this.txt(W / 2, 166, 'ĐIỂM CAO NHẤT: ' + save.high, 16, '#ffe27a');
-      this.drawMenu(this.items(), 192, 37);
-      this.txt(W / 2, 492, 'PC: WASD/phím mũi tên di chuyển & ngắm · J bắn · K/Space nhảy · P tạm dừng · F toàn màn hình', 15, '#cfe9f7');
-      this.txt(W / 2, 516, 'Điện thoại: D-pad chữ thập + A bắn / B nhảy · Có mã bí mật 10 mạng ẩn ở màn hình này…', 15, '#cfe9f7');
+      if (save.high > 0) this.txt(W / 2, 158, 'ĐIỂM CAO NHẤT: ' + save.high, 16, '#ffe27a');
+      this.drawMenu(this.items(), 216, 54, 22);
     } else if (this.mode === 'online') {
       this.txt(W / 2, 96, '🌐 CHƠI ONLINE 2 NGƯỜI', 38, '#ffd94d');
       this.txt(W / 2, 140, 'Hai người thật, hai máy khác nhau — tạo phòng lấy mã, gửi bạn nhập mã là chơi cùng', 16, '#bfe8ff');
@@ -218,18 +205,14 @@ export class MenuScene extends Phaser.Scene {
         this.ui.add([bg, lb]);
       });
       this.drawMenu(this.items(), 398, 48, 18);
-    } else if (this.mode === 'levels') {
-      this.txt(W / 2, 70, 'CHỌN MÀN', 36, '#ffd94d');
-      this.txt(W / 2, 104, 'Qua màn để mở khóa màn tiếp theo · Màn 2 & 6 nhìn từ trên xuống', 16, '#bfe8ff');
-      this.drawMenu(this.items(), 168, 40, 18);
     } else if (this.mode === 'help') {
       const panel = this.add.rectangle(W / 2, 256, 740, 412, 0x04121e, .88)
         .setStrokeStyle(2, 0x8cdcff, .5);
       this.ui.add(panel);
       this.txt(W / 2, 92, 'HƯỚNG DẪN CHƠI', 32, '#ffd94d');
       const lines = [
-        '1P: WASD di chuyển/ngắm · J bắn · K nhảy · (chơi 1 mình dùng phím mũi tên cũng được)',
-        '2P CO-OP: P1 WASD+J/K · P2 phím mũi tên + , bắn / . nhảy · 2 tay cầm cũng được',
+        'CHƠI 1 NGƯỜI: bạn là 1P xanh (WASD/phím mũi tên · J bắn · K nhảy), 2P đỏ là ĐỒNG ĐỘI MÁY tự chơi',
+        'ONLINE 2 NGƯỜI: hai người thật hai máy, tạo phòng lấy mã gửi bạn vào chơi cùng',
         'Nhảy cao: giữ Lên+Nhảy · Nhảy thấp: Xuống+hướng+Nhảy · Nằm: giữ Xuống · Tụt bục: Xuống+Nhảy',
         'Màn 2 & 6 NHÌN TỪ TRÊN XUỐNG: di chuyển/bắn 8 hướng, không nhảy/nằm',
         'Màn trên xuống: nút B = BOM HYPER xóa sạch địch · Giữ Shift để khóa hướng bắn',
@@ -244,7 +227,7 @@ export class MenuScene extends Phaser.Scene {
         'Cuối mỗi màn có TRÙM: bắn thân mất máu, điểm yếu đỏ chí mạng x3!',
         'Hết mạng mà đồng đội còn mạng dự trữ: bấm Bắn+Nhảy cùng lúc để MƯỢN 1 MẠNG.',
         'ONLINE: menu CHƠI ONLINE → TẠO PHÒNG lấy mã/link gửi bạn, bạn VÀO PHÒNG nhập mã.',
-        'Cảm ứng chơi 1 người hoặc online (mỗi người máy mình). P tạm dừng · M tắt tiếng · F toàn màn hình.'];
+        'P tạm dừng · M tắt tiếng · F toàn màn hình.'];
       lines.forEach((l, i) => this.txt(W / 2, 132 + i * 27, l, 15.5, '#eaf6ff', false));
       this.drawMenu(this.items(), 492, 46, 20);
     } else {
@@ -307,7 +290,7 @@ export class MenuScene extends Phaser.Scene {
     else if (code === 'Escape' && this.mode !== 'title') this.goto('title');
     else if (['ArrowLeft', 'ArrowRight', 'KeyA', 'KeyD'].includes(code)) {
       const it = items[this.sel];
-      if (it && /ĐỘ KHÓ|ÂM THANH|NHẠC|NÚT|NGƯỜI CHƠI|CHẤT LƯỢNG|FPS/.test(it.label)) this.activate();
+      if (it && /ĐỘ KHÓ|ÂM THANH|NHẠC|NÚT|CHẤT LƯỢNG|FPS/.test(it.label)) this.activate();
     }
   }
 }

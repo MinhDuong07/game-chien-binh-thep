@@ -191,12 +191,12 @@ const R = {}; const errors = [];
       ? { matches: true, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false, onchange: null }
       : orig(q);
   });
-  R.standalone = await st.evaluate(() => __CBT.installState());
+  R.standalone = await st.evaluate(() => ({...__CBT.installState(), disp: getComputedStyle(document.getElementById('btnInstall')).display}));
   await st._ctx.close();
 
   R.errors = errors;
   console.log(JSON.stringify(R, null, 1));
-  const ok = R.version.startsWith('v4.6') &&
+  const ok = R.version.startsWith('v4.7') &&
     R.menuPause === 'none' && R.introPause === 'none' &&
     R.playPause !== 'none' && R.pauseModalPauseBtn === 'none' &&
     R.resumedPauseBtn !== 'none' && R.introInstall === 'none' &&
@@ -208,7 +208,7 @@ const R = {}; const errors = [];
       c.pickupsLeft === 0) &&
     R.sensor.destroyed && R.sensor.tex === 'pickup_' + R.sensor.letter &&
     R.iosInstall.shown && /Thêm vào Màn hình chính/.test(R.iosInstall.text) &&
-    /ĐÃ CÀI/.test(R.standalone.btn) && errors.length === 0;
+    R.standalone.disp === 'none' && !/ĐÃ CÀI/.test(R.standalone.btn) && errors.length === 0;
   console.log(ok ? 'V46 PASS' : 'V46 FAIL');
   await browser.close();
   process.exit(ok ? 0 : 1);

@@ -123,7 +123,7 @@ export function bindTouch(onFirstTouch: () => void) {
   if (matchMedia('(pointer:coarse)').matches) document.body.classList.add('touch');
 }
 export function toast(msg: string) {
-  const t = document.getElementById('toast')!;
+  const t = document.getElementById('toast'); if (!t) return;
   t.textContent = msg; t.style.opacity = '1';
   clearTimeout((t as unknown as { _h: number })._h);
   (t as unknown as { _h: number })._h =

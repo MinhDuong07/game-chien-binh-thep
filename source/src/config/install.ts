@@ -23,9 +23,10 @@ function refreshBtn() {
   const b = document.getElementById('btnInstall');
   if (!b) return;
   if (installed || isStandalone()) {
-    b.textContent = '✓ ĐÃ CÀI GAME';
-    b.classList.add('done');
+    b.style.display = 'none';   // đã tải/cài rồi: không hiện gì hết
+    b.textContent = '';
   } else {
+    b.style.display = '';
     b.textContent = '⬇ TẢI GAME';
     b.classList.remove('done');
   }
@@ -46,14 +47,14 @@ function showGuide() {
   g.classList.add('show');
 }
 export async function doInstall() {
-  if (installed || isStandalone()) { toast('Game đã được cài trên máy này ✓'); return; }
+  if (installed || isStandalone()) { refreshBtn(); return; }
   if (deferred) {
     const ev = deferred; deferred = null;
     try {
       await ev.prompt();
       const choice = await ev.userChoice;
       if (choice.outcome === 'accepted') { installed = true; refreshBtn(); }
-      else toast('Bạn có thể bấm TẢI GAME bất cứ lúc nào để cài');
+      else refreshBtn();
     } catch { showGuide(); }
     return;
   }

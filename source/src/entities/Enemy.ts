@@ -11,6 +11,8 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
   private fireAt = 0; private aiState = 0; private aimAng = 0;
   private stopUntil = 0;
   private lastX = 0; private lastY = 0; private stuckSince = 0; private unstickAt = 0;
+  lane = 0; stuckCount = 0; private detourUntil = 0; private detourDir = 1;
+  private phaseUntil = 0; private phase = 0;
   private baseY = 0; private bornAt = 0;
   laser?: Phaser.GameObjects.Graphics;
   arm?: Phaser.GameObjects.Image;
@@ -37,6 +39,7 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
       else tb.setSize(32, 32).setOffset(12, 12);
       if (type === 'turret') tb.setImmovable(true);
       this.bornAt = scene.time.now;
+      this.lane = ((Math.round(x * 7 + y * 13) % 5) - 2) * 30;
       this.fireAt = scene.time.now + 900 + Math.random() * 900;
       return;
     }
@@ -53,12 +56,12 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
       case 'hopper': b.setSize(44, 52).setOffset(6, 4); break;
       case 'spitter': b.setSize(50, 70).setOffset(7, 6); break;
     }
-    if (type === 'spitter' || type === 'sniper')
-      b.setImmovable(true);   // shooter di chuyển tới tầm bắn rồi dừng bắn
+    if (type === 'sniper') b.setImmovable(true);  // bắn tỉa giữ vị trí có chủ đích
     if (type === 'runner') this.play('runner-run');
     if (type === 'hopper') this.play('hopper-hop');
     if (type === 'spitter') this.play('spitter-pulse');
     this.bornAt = scene.time.now; this.lastX = x; this.lastY = y;
+    this.lane = ((Math.round(x * 7 + y * 13) % 5) - 2) * 26;  // làn riêng, không dồn cục
     this.fireAt = scene.time.now + 900 + Math.random() * 900;
     if (type === 'sniper') this.laser = scene.add.graphics().setDepth(17);
     if (['runner','shooter','sniper'].includes(type))
@@ -95,7 +98,8 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
       case 'runner': {
         // lính cầm súng: chạy tới gần thì dừng lại bắn, không chỉ lao vào người
         if (time < this.stopUntil) { b.setVelocityX(0); break; }
-        b.setVelocityX(dir * 128 * d.enemySpeed);
+        const tx = ctx.playerX + this.lane;
+        b.setVelocityX((tx > this.x ? 1 : -1) * 128 * d.enemySpeed);
         if (b.blocked.down && dist > 210 && dist < 540 && !ctx.playerDead &&
             time >= this.fireAt) {
           b.setVelocityX(0);
@@ -108,15 +112,25 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
         }
         break;
       }
-      case 'shooter': case 'spitter':
-        if (this.type === 'shooter') {
-          // tiến tới tầm -> dừng bắn một lúc -> tiến/đổi vị trí tiếp,
-          // không đứng chôn chân một chỗ mãi (người chơi báo địch đơ)
-          if (time < this.stopUntil) b.setVelocityX(0);
-          else if (dist > 330) b.setVelocityX(dir * 96 * d.enemySpeed);
-          else if (dist < 190) b.setVelocityX(-dir * 62 * d.enemySpeed);
-          else { b.setVelocityX(0); this.stopUntil = time + 1500; }
+      case 'shooter': case 'spitter': {
+        // chu trình rõ ràng: TIẾN -> DỪNG BẮN -> ĐỔI LÀN/VỊ TRÍ -> TIẾN...
+        // (bản cũ: vào tầm là stopUntil tự gia hạn mãi -> đứng chôn chân)
+        if (time >= this.phaseUntil) {
+          this.phase = (this.phase + 1) % 3;
+          this.phaseUntil = time + (this.phase === 1 ? 1300 : 1700);
+          if (this.phase === 2) this.lane = -this.lane || 42;
         }
+        const tx2 = ctx.playerX + this.lane;
+        const dir2 = tx2 > this.x ? 1 : -1;
+        if (this.phase === 1 && dist < 430) b.setVelocityX(0);
+        else if (dist > 330) b.setVelocityX(dir2 * (this.type === 'spitter' ? 52 : 98) * d.enemySpeed);
+        else if (dist < 175) b.setVelocityX(-dir * 68 * d.enemySpeed);
+        else b.setVelocityX(dir2 * 56 * d.enemySpeed);  // đổi làn, không đứng im
+        if ((b.blocked.left || b.blocked.right) && (b.blocked.down || b.touching.down) &&
+            time >= this.unstickAt) {
+          b.setVelocity(dir2 * 150, -640); this.unstickAt = time + 900;
+        }
+      }
         if (dist < 600 && !ctx.playerDead && time >= this.fireAt) {
           this.schedule(ctx, .85);
           if (this.type === 'spitter') ctx.fire(this, 320, this.aimed(ctx) - .45, 620);
@@ -158,10 +172,14 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
         }
         break;
       case 'hopper':
-        if (b.blocked.down) {
-          b.setVelocityX(dir * 115 * d.enemySpeed);
-          if (Math.floor((time - this.bornAt) / 900) !==
-              Math.floor((time - this.bornAt - 16) / 900)) b.setVelocityY(-600);
+        if (b.blocked.down || b.touching.down) {
+          const tx3 = ctx.playerX + this.lane;
+          b.setVelocityX((tx3 > this.x ? 1 : -1) * 125 * d.enemySpeed);
+          if ((b.blocked.left || b.blocked.right) && time >= this.unstickAt) {
+            b.setVelocity((tx3 > this.x ? 1 : -1) * 170, -700);
+            this.unstickAt = time + 800;
+          } else if (Math.floor((time - this.bornAt) / 760) !==
+              Math.floor((time - this.bornAt - 16) / 760)) b.setVelocityY(-620);
         }
         break;
       case 'carrier':
@@ -173,7 +191,7 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
   /** Chống đơ: địch định di chuyển mà 1,5s không nhúc nhích -> nhảy/né ngang.
    *  Turret/sniper/spitter đứng yên có chủ đích thì bỏ qua. */
   antiStuck(time: number, ctx: EnemyCtx) {
-    const movers = ['runner', 'shooter', 'hopper'];
+    const movers = ['runner', 'shooter', 'hopper', 'spitter'];
     const tdMovers = ['runner', 'shooter', 'hopper', 'tank', 'spitter'];
     if (!(this.topDown ? tdMovers : movers).includes(this.type)) return;
     if (time < this.stopUntil) { this.lastX = this.x; this.lastY = this.y;
@@ -182,21 +200,23 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
     if (moved > 14) { this.lastX = this.x; this.lastY = this.y;
       this.stuckSince = time; return; }
     if (!this.stuckSince) this.stuckSince = time;
-    if (time - this.stuckSince > 1500 && time >= this.unstickAt) {
+    if (time - this.stuckSince > 650 && time >= this.unstickAt) {
+      this.stuckCount++;
       const b = this.body as Phaser.Physics.Arcade.Body;
       const dir = ctx.playerX > this.x ? 1 : -1;
       if (this.topDown) {
-        // trượt ngang vòng qua chướng ngại top-down
-        const side = (this.x + this.y) % 2 < 1 ? 1 : -1;
-        b.setVelocity(side * 150, (ctx.playerY > this.y ? 1 : -1) * 60);
-        this.x += side * 10;
+        // vòng qua chướng ngại: trượt dọc tường một đoạn dài, đổi phía mỗi lần kẹt
+        this.detourDir = this.stuckCount % 2 ? 1 : -1;
+        this.detourUntil = time + 900;
+        b.setVelocity(this.detourDir * 170, (ctx.playerY > this.y ? 1 : -1) * 40);
       } else if (b.blocked.down || b.touching.down) {
-        b.setVelocity(dir * 150, -640);   // nhảy lên gờ đang chắn
+        b.setVelocity(dir * 200, -860);   // nhảy cao qua gờ/tường đang chắn
       } else {
-        this.x += dir * 16;               // kẹt trong khối: đẩy ra ngoài
+        this.x += dir * 22;               // kẹt trong khối: đẩy ra ngoài
         b.reset(this.x, this.y);
+        b.setVelocity(dir * 160, -420);
       }
-      this.unstickAt = time + 1100; this.stuckSince = time;
+      this.unstickAt = time + 750; this.stuckSince = time;
       this.lastX = this.x; this.lastY = this.y;
     }
   }
@@ -212,11 +232,29 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
       const fi = dirs.findIndex(v => v[0] === qx && v[1] === qy);
       if (fi >= 0) this.setFrame(fi);
     } else this.setRotation(ang + Math.PI / 2);
-    const chase = (sp: number) => b.setVelocity(dx / dist * sp, dy / dist * sp);
+    const chase = (sp: number) => {
+      if (time < this.detourUntil) {
+        b.setVelocity(this.detourDir * sp * 1.25, Math.sign(dy) * sp * .35); return;
+      }
+      // nhắm điểm lệch làn quanh người chơi + trượt dọc tường khi bị chặn
+      const gx = dx + this.lane, gy = dy, gd = Math.hypot(gx, gy) || 1;
+      let vx = gx / gd * sp, vy = gy / gd * sp;
+      if ((b.blocked.left && vx < 0) || (b.blocked.right && vx > 0)) {
+        vx = 0; vy = (this.lane >= 0 ? 1 : -1) * sp;
+        if (Math.abs(dy) > 60) vy = Math.sign(dy) * sp;
+      }
+      if ((b.blocked.up && vy < 0) || (b.blocked.down && vy > 0)) {
+        vy = 0; vx = (this.lane >= 0 ? 1 : -1) * sp;
+        if (Math.abs(dx) > 60) vx = Math.sign(dx) * sp;
+      }
+      b.setVelocity(vx, vy);
+    };
     switch (this.type) {
       case 'runner': case 'hopper': chase(118 * d.enemySpeed); break;
       case 'shooter': case 'sniper': case 'spitter':
-        if (dist > 330) chase(86 * d.enemySpeed); else b.setVelocity(0, 0);
+        if (dist > 330) chase(92 * d.enemySpeed);
+        else if (dist < 180) chase(-70 * d.enemySpeed);
+        else b.setVelocity(this.lane >= 0 ? 46 : -46, 0);  // đổi làn, không chôn chân
         if (dist < 620 && !ctx.playerDead && time >= this.fireAt) {
           this.schedule(ctx); ctx.fire(this, 300, ang);
           if (this.type === 'spitter') ctx.fire(this, 300, ang + .25);
@@ -231,7 +269,8 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
         }
         break;
       case 'tank':
-        if (dist > 300) chase(52 * d.enemySpeed); else b.setVelocity(0, 0);
+        if (dist > 300) chase(58 * d.enemySpeed);
+        else b.setVelocity(this.lane >= 0 ? 34 : -34, 0);
         if (dist < 700 && !ctx.playerDead && time >= this.fireAt) {
           this.schedule(ctx, 1.5); ctx.fire(this, 360, ang);
           this.scene.time.delayedCall(260, () => {

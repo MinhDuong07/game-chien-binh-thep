@@ -12,13 +12,15 @@ import type { EnemyCtx } from '../entities/Enemy';
 
 interface PlayerRun { score: number; lives: number; nextExtra: number;
   weapon: string; weaponLv: number; rapid: boolean }
-interface RunState { continues: number; hyper: number; coop: boolean;
+interface RunState { continues: number; hyper: number; coop: boolean; bot?: boolean;
   online?: 'host' | 'guest' | null; players: PlayerRun[] }
-export function newRun(coop: boolean): RunState {
+export function newRun(coop: boolean, bot = false,
+                       online: 'host' | 'guest' | null = null): RunState {
   const d = DIFFS[save.difficulty];
   const mk = (): PlayerRun => ({ score: 0, lives: d.lives, nextExtra: 25000,
     weapon: '', weaponLv: 1, rapid: false });
-  return { continues: 3, hyper: 1, coop, players: coop ? [mk(), mk()] : [mk()] };
+  return { continues: 3, hyper: 1, coop: coop || bot, bot, online,
+    players: coop || bot ? [mk(), mk()] : [mk()] };
 }
 type GState = 'intro' | 'play' | 'pause' | 'gameover' | 'victory';
 interface Item { label: string; act: () => void }
@@ -78,6 +80,10 @@ export class GameScene extends Phaser.Scene {
   private aliveCache: Player[] = []; private aliveCacheAt = -1;
   private enemyCtx: EnemyCtx | null = null;
   debugFire = false; debugMove = 0; debugJump = false; debugFire2 = false; debugMove2 = 0;
+  debugMoveY = 0;
+  private botAt = 0; private botInp: InputState | null = null;
+  private botJumpUntil = 0; private botLastX = 0; private botStuckAt = 0;
+  private plStuck = [{ x: 0, y: 0, at: 0 }, { x: 0, y: 0, at: 0 }];
 
   constructor() { super('Game'); }
   /** khung nhìn thật khi zoom ra xa (rộng hơn 960) */
@@ -91,7 +97,7 @@ export class GameScene extends Phaser.Scene {
   create(data: { stage: number }) {
     this.stage = data.stage ?? 0;
     this.run = this.registry.get('run') as RunState;
-    if (!this.run || !this.run.players) this.run = newRun(false);
+    if (!this.run || !this.run.players) this.run = newRun(true, true);
     this.netRole = this.run.online ?? null;
     this.lastSnap = null; this.guestState = ''; this.snapBuf = []; this.lastInputJson = '';
     this.hudSig = ''; this.aliveCacheAt = -1; this.frameNo = 0; this.playAt = 0;
@@ -435,6 +441,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private readInput(idx = 0): InputState {
+    if (idx === 1 && this.run.bot && !this.netRole) return this.botInput();
     const k = this.keys;
     const solo = !this.run.coop || this.netRole === 'guest';
     if (idx === 1 && this.netRole === 'host')
@@ -446,8 +453,8 @@ export class GameScene extends Phaser.Scene {
       inp = {
         left: k.A.isDown || (solo && k.LEFT.isDown) || touch.x < 0 || this.debugMove < 0,
         right: k.D.isDown || (solo && k.RIGHT.isDown) || touch.x > 0 || this.debugMove > 0,
-        up: k.W.isDown || (solo && k.UP.isDown) || touch.y < 0,
-        down: k.S.isDown || (solo && k.DOWN.isDown) || touch.y > 0,
+        up: k.W.isDown || (solo && k.UP.isDown) || touch.y < 0 || this.debugMoveY < 0,
+        down: k.S.isDown || (solo && k.DOWN.isDown) || touch.y > 0 || this.debugMoveY > 0,
         // cần cảm ứng kéo chủ yếu xuống = nằm (kể cả lệch ngang nhẹ)
         proneDown: touch.y > 0 && Math.abs(touch.rawY) > Math.abs(touch.rawX) * 1.25,
         shoot: k.J.isDown || k.Z.isDown || touch.shoot || this.debugFire,
@@ -475,6 +482,155 @@ export class GameScene extends Phaser.Scene {
       if (pad.buttons[6]?.pressed) inp.aimLock = true;
     }
     return inp;
+  }
+
+  // ---------------------------------------------------------- đồng đội máy (2P)
+  /** Mặt đất/bục/dốc có đỡ được tại (x, feetY..feetY+90) không */
+  private groundBelow(x: number, feetY: number): boolean {
+    for (const pl of this.built.platforms) {
+      if (x < pl.x - 4 || x > pl.x + pl.w + 4) continue;
+      if (pl.y >= feetY - 14 && pl.y <= feetY + 96) return true;
+    }
+    for (const sl of this.built.slopes)
+      if (x >= sl.x - 4 && x <= sl.x + sl.w + 4) return true;
+    return false;
+  }
+  private botTarget(bot: Player): { x: number; y: number; kind: string } | null {
+    let best: { x: number; y: number; kind: string } | null = null, bd = 680 * 680;
+    const consider = (x: number, y: number, kind: string, bias = 0) => {
+      const d = (x - bot.x) ** 2 + (y - (this.topDown ? bot.y : bot.y - 40)) ** 2 - bias;
+      if (d < bd) { bd = d; best = { x, y, kind }; }
+    };
+    for (const e of this.enemies) if (e.active)
+      consider(e.x, this.topDown ? e.y : e.y - 34, e.type,
+        e.type === 'carrier' ? 90000 : 0);
+    for (const sn of this.sensors) consider(sn.img.x, sn.img.y, 'sensor', 30000);
+    if (this.boss && !this.boss.dead)
+      consider(this.boss.x, this.topDown ? this.boss.y : this.boss.y - 120, 'boss', 160000);
+    return best;
+  }
+  private botInput(): InputState {
+    const now = this.time.now;
+    if (this.botInp && now - this.botAt < 90) return this.botInp;
+    this.botAt = now;
+    const inp: InputState = { left: false, right: false, up: false, down: false,
+      shoot: false, jump: false, aimLock: false, proneDown: false };
+    const bot = this.players[1], human = this.players[0];
+    if (!bot) return inp;
+    if (bot.dead) {   // hết mạng: tự mượn mạng đồng đội sau 1,2s
+      if (this.run.players[1].lives <= 0 && this.run.players[0].lives > 0 &&
+          now - this.deadAt[1] > 1200) { inp.shoot = true; inp.jump = true; }
+      this.botInp = inp; return inp;
+    }
+    // tụt quá xa / rơi khỏi khung hình: bắt kịp cạnh người chơi, không chặn camera
+    const farBehind = this.topDown
+      ? bot.y - human.y > 560
+      : human.x - bot.x > 420 || bot.x < this.viewLeft() + 30 ||
+        bot.y > 545;   // sắp rơi vực/nước: bắt kịp cạnh người chơi, không chết oan
+    if (farBehind && !this.bossSpawned) {
+      if (this.topDown) { bot.x = human.x + 90; bot.y = human.y + 60; }
+      else { bot.x = Math.max(this.viewLeft() + 60, human.x - 80); bot.y = human.y - 40; }
+      bot.body!.reset(bot.x, bot.y);
+      bot.invulnUntil = Math.max(bot.invulnUntil, now + 1200);
+    }
+    const tgt = this.botTarget(bot);
+    // vật phẩm gần: ưu tiên nhặt nếu chưa có súng mạnh
+    let pk: Phaser.Physics.Arcade.Sprite | null = null, pkd = 420 * 420;
+    this.pickups.children.each(c => {
+      const o = c as Phaser.Physics.Arcade.Sprite;
+      if (o.active) { const d = (o.x - bot.x) ** 2 + (o.y - bot.y) ** 2;
+        if (d < pkd) { pkd = d; pk = o; } }
+      return true;
+    });
+    const wantPickup = pk && (!bot.weapon || (pk as any).getData('letter') === bot.weapon ||
+      ['R', 'B', 'H'].includes((pk as any).getData('letter')));
+    // đạn địch sắp trúng: nhảy hoặc nằm né
+    let danger: Phaser.Physics.Arcade.Sprite | null = null;
+    this.ebullets.children.each(c => {
+      const b = c as Phaser.Physics.Arcade.Sprite;
+      if (!b.active || danger) return true;
+      const dx = bot.x - b.x, dy = (this.topDown ? bot.y : bot.y - 30) - b.y;
+      const vx = b.body!.velocity.x, vy = b.body!.velocity.y;
+      if (Math.abs(dx) < 150 && Math.abs(dy) < 46 &&
+          Math.sign(vx) === Math.sign(dx) && Math.abs(vx) > 60) danger = b;
+      else if (this.topDown && Math.hypot(dx, dy) < 120 &&
+          vx * dx + vy * dy > 0) danger = b;
+      return true;
+    });
+
+    if (this.topDown) {
+      const goal = wantPickup && pk ? { x: (pk as any).x, y: (pk as any).y }
+        : { x: human.x - 95, y: human.y + 75 };
+      let mx = Math.abs(goal.x - bot.x) > 26 ? Math.sign(goal.x - bot.x) : 0;
+      let my = Math.abs(goal.y - bot.y) > 26 ? Math.sign(goal.y - bot.y) : 0;
+      if (danger) { mx = bot.x < (danger as any).x ? -1 : 1; my = -my || 1; }
+      if (tgt) {
+        const dx = tgt.x - bot.x, dy = tgt.y - bot.y;
+        const dist = Math.hypot(dx, dy);
+        // hướng ngắm 8 hướng: quay mặt về mục tiêu, khóa ngắm khi đã đúng hướng
+        const qx = Math.abs(dx) > dist * .38 ? Math.sign(dx) : 0;
+        const qy = Math.abs(dy) > dist * .38 ? Math.sign(dy) : 0;
+        if (bot.tdDir.x === qx && bot.tdDir.y === qy) inp.aimLock = true;
+        else if (dist > 170 && !wantPickup) { mx = qx; my = qy; }
+        inp.shoot = dist < 560 && (now % 900) < 720;   // bắn theo nhịp, không dí chết
+        const near = this.enemies.filter(e => e.active &&
+          Math.hypot(e.x - bot.x, e.y - bot.y) < 300).length;
+        if (near >= 5 && this.run.hyper > 0 && (now % 4000) < 120) inp.jump = true;
+      }
+      inp.left = mx < 0; inp.right = mx > 0; inp.up = my < 0; inp.down = my > 0;
+      this.botInp = inp; return inp;
+    }
+
+    // ---- màn ngang ----
+    const followX = this.bossSpawned ? human.x - 120 : human.x - 78;
+    const goalX = wantPickup && pk ? (pk as any).x : followX;
+    const dxGoal = goalX - bot.x;
+    if (dxGoal > 30) inp.right = true;
+    else if (dxGoal < -30) inp.left = true;
+    const dir = inp.right ? 1 : inp.left ? -1 : bot.face;
+    const grounded = bot.body!.blocked.down || bot.body!.touching.down || bot.externalGround;
+    // nhảy: vật cản trước mặt / khe vực / người chơi ở cao hơn / đạn tới
+    const aheadX = bot.x + dir * 52;
+    const wallAhead = this.built.platforms.some(pl => pl.type === 'solid' &&
+      aheadX > pl.x - 6 && aheadX < pl.x + pl.w + 6 &&
+      pl.y < bot.y - 12 && pl.y > bot.y - 150);
+    const gapAhead2 = grounded && (inp.left || inp.right) &&
+      (!this.groundBelow(bot.x + dir * 72, bot.y) ||
+       this.built.waters.some(wz => bot.x + dir * 72 > wz.x &&
+         bot.x + dir * 72 < wz.x + wz.w &&
+         !this.built.platforms.some(pl => pl.kind === 'bridge' &&
+           bot.x + dir * 72 > pl.x && bot.x + dir * 72 < pl.x + pl.w)));
+    const humanHigher = human.y < bot.y - 84 && Math.abs(human.x - bot.x) < 260;
+    // kẹt: muốn đi mà không nhúc nhích -> nhảy
+    if ((inp.left || inp.right) && Math.abs(bot.x - this.botLastX) < 3) {
+      if (!this.botStuckAt) this.botStuckAt = now;
+    } else { this.botStuckAt = 0; this.botLastX = bot.x; }
+    const stuck = this.botStuckAt && now - this.botStuckAt > 550;
+    if (grounded && (wallAhead || gapAhead2 || humanHigher || stuck ||
+        (danger && (danger as any).y > bot.y - 40)))
+      this.botJumpUntil = now + 260;
+    if (now < this.botJumpUntil) { inp.jump = true; if (wallAhead) inp.up = true; }
+    if (danger && grounded && (danger as any).y < bot.y - 34 && !inp.jump) {
+      inp.down = true; inp.proneDown = true; inp.left = inp.right = false;
+    }
+    // ngắm + bắn mục tiêu (8 hướng như người chơi)
+    if (tgt) {
+      const dx = tgt.x - bot.x, dy = tgt.y - (bot.y - 50);
+      const dist = Math.hypot(dx, dy);
+      if (Math.abs(dx) > 24) { inp.left = dx < 0 && !inp.right ? true : inp.left;
+        if (dist < 300 && Math.abs(dxGoal) < 130) {
+          inp.right = dx > 0; inp.left = dx < 0; } }
+      if (dy < -56) inp.up = true;
+      else if (dy > 64 && !grounded) inp.down = true;
+      else if (dy > 90 && grounded && Math.abs(dx) < 90) inp.up = false;
+      // chỉ bắn khi tương đối thẳng hàng với 1 trong 8 hướng đạn
+      const ang = Math.atan2(dy, dx);
+      const q = Math.round(ang / (Math.PI / 4)) * (Math.PI / 4);
+      const aligned = Math.abs(ang - q) < .30;
+      const burst = bot.weapon === 'F' ? (now % 1150) < 760 : (now % 880) < 700;
+      inp.shoot = dist < 640 && aligned && burst && !inp.proneDown;
+    }
+    this.botInp = inp; return inp;
   }
 
   // ---------------------------------------------------------- bắn
@@ -939,10 +1095,10 @@ export class GameScene extends Phaser.Scene {
     for (const pl of this.built.platforms) {
       if (pl.type !== 'solid') continue;
       const rise = p.y - pl.y;
-      if (rise < 8 || rise > 64) continue;
+      if (rise < 8 || rise > 76) continue;
       const edgeNear = dir > 0
-        ? pl.x >= p.x - 6 && pl.x <= p.x + 36
-        : pl.x + pl.w <= p.x + 6 && pl.x + pl.w >= p.x - 36;
+        ? pl.x >= p.x - 10 && pl.x <= p.x + 44
+        : pl.x + pl.w <= p.x + 10 && pl.x + pl.w >= p.x - 44;
       if (!edgeNear) continue;
       const vx = b.velocity.x;
       p.y = pl.y - 1; b.reset(p.x, p.y);
@@ -1055,6 +1211,12 @@ export class GameScene extends Phaser.Scene {
       p.prevShoot = inp.shoot || p.chargeStart > 0;
       if (this.topDown) {
         p.updateTopDown(time, inp);
+        // lao vào tường top-down: tự trượt ngang tìm khe, không chôn chân
+        const pb = p.body as Phaser.Physics.Arcade.Body;
+        if ((inp.up && pb.blocked.up) || (inp.down && pb.blocked.down))
+          p.setVelocityX(p.body!.velocity.x + (p.x < W / 2 ? 150 : -150));
+        if ((inp.left && pb.blocked.left) || (inp.right && pb.blocked.right))
+          p.setVelocityY(p.body!.velocity.y - 150);
         if (inp.jump && !this.prevJumpBtn[i]) this.fireHyper(p);
         p.x = Phaser.Math.Clamp(p.x, 86, W - 86);
         p.y = Phaser.Math.Clamp(p.y, 60, this.built.len - 50);
@@ -1063,6 +1225,25 @@ export class GameScene extends Phaser.Scene {
         p.updatePlayer(time, inp, () => this.oneways.some(pl =>
           Math.abs(p.y - pl.y) < 6 && p.x > pl.x - 6 && p.x < pl.x + pl.width + 6));
         this.stepUp(p, inp);
+        // chống kẹt người chơi: giữ hướng đi, đứng trên đất mà 0,8s không
+        // nhúc nhích và có vật cản trước mặt -> tự nhảy qua, không đứng chôn chân
+        {
+          const st = this.plStuck[p.idx];
+          const wantDir = inp.right ? 1 : inp.left ? -1 : 0;
+          const grounded2 = p.body!.blocked.down || p.body!.touching.down || p.externalGround;
+          if (wantDir && grounded2 && !p.prone &&
+              Math.abs(p.x - st.x) < 3 && Math.abs(p.y - st.y) < 3) {
+            if (!st.at) st.at = time;
+            else if (time - st.at > 800) {
+              const ahead = p.x + wantDir * 40;
+              const obstacle = this.built.platforms.some(pl => pl.type === 'solid' &&
+                ahead > pl.x - 8 && ahead < pl.x + pl.w + 8 &&
+                pl.y < p.y - 10 && pl.y > p.y - 170);
+              if (obstacle) p.setVelocity(wantDir * 230, -950);  // nhảy cao qua tường bunker
+              st.at = time;
+            }
+          } else { st.x = p.x; st.y = p.y; st.at = 0; }
+        }
         p.x = Phaser.Math.Clamp(p.x,
           this.bossSpawned ? this.built.arenaX + 14 : 14, this.built.len - 24);
         if (p.y > H + 90) this.killPlayer(p, true);
@@ -1085,7 +1266,9 @@ export class GameScene extends Phaser.Scene {
     // ---- camera + leash ----
     if (this.topDown) {
       if (!this.bossSpawned) {
-        const backY = Math.max(...this.alivePlayers().map(p => p.y), 0);
+        const backY = this.run.bot
+          ? (this.players[0].dead ? this.players[1].y : this.players[0].y)
+          : Math.max(...this.alivePlayers().map(p => p.y), 0);
         const target = Phaser.Math.Clamp(backY - H * .72, 0, this.built.len - H);
         this.camMinY = Math.min(this.camMinY, target);
         cam.scrollY += (this.camMinY - cam.scrollY) * .12;
@@ -1100,7 +1283,11 @@ export class GameScene extends Phaser.Scene {
       // 2P: màn hình chỉ cuộn khi CẢ HAI cùng tiến (theo người đi sau),
       // người đi trước bị chặn ở mép phải như Super C gốc.
       const backX = Math.min(...this.alivePlayers().map(p => p.x), lead.x);
-      const focus = this.run.coop ? backX + 180 : lead.x + lead.face * 72;
+      // đồng đội máy không được chặn camera: camera theo người chơi thật,
+      // bot tự bắt kịp (online 2 người thật vẫn giữ luật cả hai cùng tiến)
+      const focus = this.run.bot
+        ? (this.players[0].dead ? this.players[1].x : this.players[0].x) + 60
+        : this.run.coop ? backX + 180 : lead.x + lead.face * 72;
       const minScroll = (this.viewW() - W) / 2;
       const target = Phaser.Math.Clamp(focus - W / 2, minScroll,
         this.built.len - W + minScroll);
@@ -1185,6 +1372,22 @@ export class GameScene extends Phaser.Scene {
     }
     const ctx = this.enemyCtx;
     ctx.diff = diff; ctx.stage = this.stage;
+    // tách làn: địch không chồng lên nhau thành một cục khi gặp vật cản
+    for (let a = 0; a < this.enemies.length; a++) {
+      const ea = this.enemies[a];
+      if (!ea.active || ['turret', 'sniper', 'carrier', 'drone'].includes(ea.type)) continue;
+      for (let b2 = a + 1; b2 < this.enemies.length; b2++) {
+        const eb = this.enemies[b2];
+        if (!eb.active || ['turret', 'sniper', 'carrier', 'drone'].includes(eb.type)) continue;
+        const dx = eb.x - ea.x, dy = eb.y - ea.y;
+        const minD = this.topDown ? 46 : 40;
+        if (Math.abs(dx) < minD && Math.abs(dy) < (this.topDown ? 46 : 56)) {
+          const push = (minD - Math.abs(dx)) / 2 * (dx >= 0 ? 1 : -1);
+          ea.x -= push * .6; eb.x += push * .6;
+          if (this.topDown && Math.abs(dy) < 30) { ea.y -= 6; eb.y += 6; }
+        }
+      }
+    }
     for (let ei = this.enemies.length - 1; ei >= 0; ei--) {
       const e = this.enemies[ei];
       if (!e.active) continue;
@@ -1192,7 +1395,27 @@ export class GameScene extends Phaser.Scene {
       ctx.playerX = tgt.x; ctx.playerY = tgt.y; ctx.playerDead = tgt.dead;
       e.updateEnemy(time, ctx);
       e.antiStuck(time, ctx);
-      if (!this.topDown) this.slopeSnap(e, e.body as Phaser.Physics.Arcade.Body, 0);
+      if (!this.topDown) {
+        this.slopeSnap(e, e.body as Phaser.Physics.Arcade.Body, 0);
+        // địch tự bước lên bậc thấp như người chơi, không dồn cục dưới gờ
+        const eb2 = e.body as Phaser.Physics.Arcade.Body;
+        if (['runner', 'shooter', 'hopper', 'spitter'].includes(e.type) &&
+            (eb2.blocked.down || eb2.touching.down) &&
+            (eb2.blocked.left || eb2.blocked.right)) {
+          const dirE = eb2.blocked.right ? 1 : -1;
+          for (const pl of this.built.platforms) {
+            if (pl.type !== 'solid') continue;
+            const rise = e.y - pl.y;
+            if (rise < 8 || rise > 76) continue;
+            const near = dirE > 0 ? pl.x >= e.x - 10 && pl.x <= e.x + 44
+              : pl.x + pl.w <= e.x + 10 && pl.x + pl.w >= e.x - 44;
+            if (near) { e.y = pl.y - 1; eb2.reset(e.x, e.y);
+              eb2.setVelocity(dirE * 170, 0); break; }
+          }
+        }
+      }
+      // kẹt cứng qua nhiều lần giải kẹt: rút lui/biến mất, đợt mới tràn vào
+      if (e.stuckCount >= 4) { e.destroyAll(); this.enemies.splice(ei, 1); continue; }
       const gone = this.topDown
         ? e.y > cam.scrollY + H + 260
         : e.x < this.viewLeft() - 460 || e.y > H + 180;
@@ -1492,14 +1715,14 @@ export class GameScene extends Phaser.Scene {
           this.run.hyper = Math.max(this.run.hyper, 1);
           this.scene.restart({ stage: this.stage }); } });
       items.push({ label: 'CHƠI LẠI TỪ ĐẦU', act: () => {
-        this.registry.set('run', newRun(this.run.coop));
+        this.registry.set('run', newRun(this.run.coop, !!this.run.bot, this.run.online ?? null));
         this.scene.restart({ stage: 0 }); } });
       items.push({ label: 'VỀ MENU CHÍNH', act: () => this.toMenu() });
       return items;
     }
     return [
       { label: '▶ CHƠI LẠI', act: () => {
-        this.registry.set('run', newRun(this.run.coop));
+        this.registry.set('run', newRun(this.run.coop, !!this.run.bot, this.run.online ?? null));
         this.scene.restart({ stage: 0 }); } },
       { label: 'VỀ MENU CHÍNH', act: () => this.toMenu() }];
   }
@@ -1565,7 +1788,7 @@ export class GameScene extends Phaser.Scene {
         (this.run.players[1] ? '   ĐIỂM 2P: ' + this.run.players[1].score : ''),
       'CAO NHẤT: ' + save.high,
       '',
-      '— CHIẾN BINH THÉP v4.6 —',
+      '— CHIẾN BINH THÉP v4.7 —',
       'Thiết kế & lập trình: Phaser 3 + TypeScript',
       'Đồ họa pixel-art gốc · Âm thanh tổng hợp',
       'Cảm ơn bạn đã chơi!',
@@ -1916,7 +2139,7 @@ export class GameScene extends Phaser.Scene {
   debugHyper(idx = 0) { this.fireHyper(this.players[idx]); }
   debugState() {
     return { state: this.state, stage: this.stage, topDown: this.topDown,
-      coop: this.run.coop, online: this.netRole, netConnected: net.connected, hyper: this.run.hyper,
+      coop: this.run.coop, bot: !!this.run.bot, online: this.netRole, netConnected: net.connected, hyper: this.run.hyper,
       score: this.run.players[0].score, lives: this.run.players[0].lives,
       px: Math.round(this.player.x), py: Math.round(this.player.y),
       vx: Math.round(this.player.body!.velocity.x),
@@ -1933,7 +2156,7 @@ export class GameScene extends Phaser.Scene {
       view: { l: Math.round(this.viewLeft()), r: Math.round(this.viewRight()),
         w: Math.round(this.viewW()), h: Math.round(this.viewH()) },
       enemyList: this.enemies.filter(e => e.active).map(e =>
-        ({ t: e.type, x: Math.round(e.x), y: Math.round(e.y) })),
+        ({ t: e.type, x: Math.round(e.x), y: Math.round(e.y), stuck: e.stuckCount })),
       barrierLeft: Math.max(0, Math.round(this.player.barrierUntil - this.time.now)),
       proneH: this.player.body!.height, standH: 48,
       invulnLeft: Math.max(0, Math.round(this.player.invulnUntil - this.time.now)),
