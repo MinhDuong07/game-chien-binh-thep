@@ -6,10 +6,13 @@ import { save } from './save';
  *  máy yếu bắt đầu Thấp, điện thoại bắt đầu Trung, FPS bền >57 nâng
  *  dần, FPS <50 hạ dần, <38 hạ thẳng Thấp. Ưu tiên mượt + đỡ nóng/pin
  *  trên máy yếu; VFX/parallax/địch co theo tier. */
-const weakDevice = (navigator.hardwareConcurrency || 8) <= 4 ||
-  ((navigator as unknown as { deviceMemory?: number }).deviceMemory || 8) <= 4;
+const iosUA = /iP(hone|ad|od)/.test(navigator.userAgent) ||
+  (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+// iOS Safari kẹp hardwareConcurrency 4/8 ngẫu nhiên: không dùng để kết luận máy yếu
+const weakDevice = !iosUA && ((navigator.hardwareConcurrency || 8) <= 4 ||
+  ((navigator as unknown as { deviceMemory?: number }).deviceMemory || 8) <= 4);
 const mobileUA = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
-  matchMedia('(pointer:coarse)').matches;
+  (matchMedia('(pointer:coarse)').matches && !matchMedia('(any-pointer:fine)').matches);
 const startTier = save.settings.quality === 2 ? 0
   : save.settings.quality === 1 ? 2
   : weakDevice ? 0 : mobileUA ? 1 : 2;
@@ -33,9 +36,9 @@ export const qual = {
   update(_deltaMs: number, now: number, allowUpgrade = true): boolean {
     const real = this._lastNow ? now - this._lastNow : 0;
     this._lastNow = now;
-    if (real > 250) this._since = 0;   // pause/chuyển tab: bỏ timer cũ
-    if (real > 0 && real < 250) {
-      const inst = 1000 / real;
+    if (real > 1000) this._since = 0;  // pause/chuyển tab dài: bỏ timer cũ
+    if (real > 0) {
+      const inst = 1000 / Math.min(real, 250);  // kẹp thay vì bỏ: lag nặng vẫn hạ tier
       this._ema += (inst - this._ema) * .05;
       this.fps = Math.round(this._ema);
     }

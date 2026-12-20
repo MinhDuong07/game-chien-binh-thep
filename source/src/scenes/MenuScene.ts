@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { W, H, GY, DIFFS, VERSION } from '../config/game';
 import { save, persist, applyTouchSize } from '../config/save';
-import { sfx, startMusic } from '../config/audio';
+import { sfx, startMusic, stopMusic } from '../config/audio';
 import { net, makeCode, hostRoom, joinRoom, netSend, closeNet, roomLink } from '../config/net';
 import { qual } from '../config/quality';
 
@@ -10,7 +10,7 @@ interface Item { label: string; act: () => void; disabled?: boolean }
 export class MenuScene extends Phaser.Scene {
   private mode: 'title' | 'help' | 'settings' | 'online' | 'host' | 'join' = 'title';
   roomCode = ''; joinCode = ''; netMsg = ''; netErr = false; private guestIn = false;
-  private sel = 0; coop = false; secret10 = false; private codeBuf: string[] = [];
+  private sel = 0; coop = false; secret10 = false; private codeBuf: string[] = []; private codeAt = 0; private confirmNew = false; private padPrev = '';
   private ui!: Phaser.GameObjects.Container;
   private far!: Phaser.GameObjects.TileSprite;
   private mid!: Phaser.GameObjects.TileSprite;
@@ -19,6 +19,8 @@ export class MenuScene extends Phaser.Scene {
 
   create(data: { mode?: MenuScene['mode'] }) {
     this.mode = data.mode ?? 'title'; this.sel = 0;
+    this.netMsg = ''; this.netErr = false; this.joinCode = ''; this.codeBuf = [];
+    this.confirmNew = false;
     document.body.classList.remove('playing', 'inplay', 'ingame');
     this.far = this.add.tileSprite(0, 0, W, H, 'bg0_far').setOrigin(0).setDepth(-3);
     this.mid = this.add.tileSprite(0, 0, W, H, 'bg0_mid').setOrigin(0).setDepth(-2)
@@ -37,16 +39,39 @@ export class MenuScene extends Phaser.Scene {
       .setRotation(Math.PI - .15).setFlipY(true).setDepth(3);
     this.ui = this.add.container(0, 0).setDepth(10);
     const roomParam = new URLSearchParams(location.search).get('room');
-    if (roomParam && this.mode === 'title') {
+    if (roomParam && this.mode === 'title' && !this.registry.get('roomUsed')) {
+      this.registry.set('roomUsed', true);
+      try { history.replaceState(null, '', location.pathname); } catch { /* */ }
       this.mode = 'join'; this.joinCode = roomParam.toUpperCase().slice(0, 6);
       this.time.delayedCall(400, () => this.doJoin());
     }
     this.draw();
     this.input.keyboard?.on('keydown', (e: KeyboardEvent) => this.onKey(e.code));
+    const onPaste = (e: ClipboardEvent) => {
+      if (this.mode !== 'join') return;
+      const txt = (e.clipboardData?.getData('text') || '').toUpperCase()
+        .replace(/[^ABCDEFGHJKMNPQRSTUVWXYZ23456789]/g, '').slice(0, 6);
+      if (txt) { this.joinCode = txt; this.draw(); }
+    };
+    addEventListener('paste', onPaste);
+    this.events.once('shutdown', () => removeEventListener('paste', onPaste));
     this.input.once('pointerdown', () => { if (save.settings.music) startMusic(this, 0); });
   }
   update(t: number, delta: number) {
-    qual.update(delta, t, false); // menu nhẹ: không nâng tier, vào trận mới đo
+    qual.update(delta, t, false);
+    const pad = this.input.gamepad?.getAll().find(p => p?.connected);
+    if (pad) {
+      const ax = pad.axes[1]?.getValue() ?? 0;
+      const cur = (pad.up || ax < -.5 ? 'U' : '') + (pad.down || ax > .5 ? 'D' : '') +
+        (pad.A ? 'A' : '') + (pad.B ? 'B' : '');
+      if (cur && cur !== this.padPrev) {
+        if (cur.includes('U')) this.onKey('ArrowUp');
+        else if (cur.includes('D')) this.onKey('ArrowDown');
+        else if (cur.includes('A')) this.onKey('Enter');
+        else if (cur.includes('B')) this.onKey('Escape');
+      }
+      this.padPrev = cur;
+    }
     if (!qual.low) {   // nền cuộn 2 lớp chỉ ở chất lượng cao
       this.far.tilePositionX += delta * .012;
       this.mid.tilePositionX += delta * .03;
@@ -56,8 +81,10 @@ export class MenuScene extends Phaser.Scene {
     const s = save.settings;
     switch (this.mode) {
       case 'title': return [
-        { label: '▶ CHƠI MỚI · 1 NGƯỜI',
-          act: () => this.startRun(0, null, true) },
+        { label: this.confirmNew ? '⚠ CHƠI MỚI SẼ XÓA TIẾN TRÌNH — BẤM LẠI ĐỂ XÁC NHẬN' : '▶ CHƠI MỚI · 1 NGƯỜI',
+          act: () => { if (save.unlocked > 1 && !this.confirmNew) {
+              this.confirmNew = true; this.draw(); return; }
+            this.confirmNew = false; this.startRun(0, null, true); } },
         ...(save.unlocked > 1 ? [{ label: '↻ TIẾP TỤC MÀN ' + save.unlocked +
           ' · 1 NGƯỜI', act: () => this.startRun(save.unlocked - 1) }] : []),
         { label: '🌐 CHƠI ONLINE 2 NGƯỜI (TẠO PHÒNG)', act: () => this.goto('online') },
@@ -103,7 +130,7 @@ export class MenuScene extends Phaser.Scene {
                    fresh = false) {
     if (fresh) { save.unlocked = 1; persist(); }  // CHƠI MỚI: xóa tiến trình màn, giữ điểm cao/cài đặt
     const d = DIFFS[save.difficulty];
-    const mk = () => ({ score: 0, lives: this.secret10 ? 10 : d.lives, nextExtra: 25000,
+    const mk = () => ({ score: 0, lives: this.secret10 ? 9 : d.lives, nextExtra: 30000,
       weapon: '', weaponLv: 1, rapid: false });
     // CHƠI MỚI / TIẾP TỤC = solo 1 người (1 nhân vật); online = 2 người thật
     this.coop = !!online;
@@ -160,7 +187,7 @@ export class MenuScene extends Phaser.Scene {
     this.netErr = false;
     net.onMessage = (m: any) => {   // gắn trước khi nối, không mất lệnh start
       if (m && m.t === 'start' && this.mode === 'join') {
-        save.difficulty = m.diff ?? save.difficulty;
+        save.difficulty = Math.min(2, Math.max(0, (m.diff ?? save.difficulty) | 0));
         this.secret10 = !!m.secret; this.coop = true;
         this.startRun(0, 'guest');
       }
@@ -190,7 +217,7 @@ export class MenuScene extends Phaser.Scene {
         fontFamily: '"Segoe UI",Arial,sans-serif', fontSize: size + 'px', fontStyle: 'bold',
         color: it.disabled ? '#7d8a99' : sel ? '#3a2200' : '#eaf6ff' }).setOrigin(.5);
       bg.setInteractive({ useHandCursor: true });
-      bg.on('pointerover', (ptr: Phaser.Input.Pointer) => { if ((ptr as any).pointerType !== 'mouse' || ptr.wasTouch) return; if (this.sel !== i) { this.sel = i; this.draw(); } });
+      bg.on('pointerover', (ptr: Phaser.Input.Pointer) => { if (ptr.wasTouch) return; if (this.sel !== i) { this.sel = i; this.draw(); } });
       bg.on('pointerdown', () => { this.sel = i; this.activate(); });
       this.ui.add([bg, label]);
     });
@@ -235,7 +262,7 @@ export class MenuScene extends Phaser.Scene {
       });
       this.drawMenu(this.items(), 398, 48, 18);
     } else if (this.mode === 'help') {
-      const panel = this.add.rectangle(W / 2, 256, 740, 412, 0x04121e, .88)
+      const panel = this.add.rectangle(W / 2, 262, 820, 452, 0x04121e, .88)
         .setStrokeStyle(2, 0x8cdcff, .5);
       this.ui.add(panel);
       this.txt(W / 2, 92, 'HƯỚNG DẪN CHƠI', 32, '#ffd94d');
@@ -257,12 +284,12 @@ export class MenuScene extends Phaser.Scene {
         'ONLINE: hết mạng mà đồng đội còn mạng dự trữ: bấm Bắn+Nhảy cùng lúc để MƯỢN 1 MẠNG.',
         'ONLINE: menu CHƠI ONLINE → TẠO PHÒNG lấy mã/link gửi bạn, bạn VÀO PHÒNG nhập mã.',
         'P tạm dừng · M tắt tiếng · F toàn màn hình.'];
-      lines.forEach((l, i) => this.txt(W / 2, 132 + i * 27, l, 15.5, '#eaf6ff', false));
-      this.drawMenu(this.items(), 492, 46, 20);
+      lines.forEach((l, i) => this.txt(W / 2, 126 + i * 22, l, 14, '#eaf6ff', false));
+      this.drawMenu(this.items(), 512, 42, 19);
     } else {
       this.txt(W / 2, 96, 'CÀI ĐẶT', 38, '#ffd94d');
       this.drawMenu(this.items(), 168, 46, 20);
-      this.txt(W / 2, 458, DIFFS[save.difficulty].desc, 16, '#9fd4f2');
+      this.txt(W / 2, 500, DIFFS[save.difficulty].desc, 15, '#9fd4f2');
     }
   }
   private activate() {
@@ -272,11 +299,14 @@ export class MenuScene extends Phaser.Scene {
     sfx(this, 'hit', .5); it.act();
   }
   private onKey(code: string) {
+    if (code === 'KeyF') { window.dispatchEvent(new Event('cbt-full')); return; }
+    if (code === 'KeyM') { save.settings.sound = !save.settings.sound;
+      if (!save.settings.sound) stopMusic(this); persist(); return; }
     if (this.mode === 'join') {
-      if (/^Key[A-Z]$/.test(code) && this.joinCode.length < 6) {
-        this.joinCode += code.slice(3); this.draw(); return; }
-      if (/^Digit[0-9]$/.test(code) && this.joinCode.length < 6) {
-        this.joinCode += code.slice(5); this.draw(); return; }
+      const ch = /^Key[A-Z]$/.test(code) ? code.slice(3)
+        : /^Digit[0-9]$/.test(code) ? code.slice(5) : '';
+      if (ch && 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'.includes(ch) &&
+          this.joinCode.length < 6) { this.joinCode += ch; this.draw(); return; }
       if (code === 'Backspace') { this.joinCode = this.joinCode.slice(0, -1); this.draw(); return; }
       if (code === 'Enter') { this.doJoin(); return; }
       if (code === 'Escape') { closeNet(); this.goto('online'); return; }
@@ -293,6 +323,8 @@ export class MenuScene extends Phaser.Scene {
         : code === 'KeyK' || code === 'Space' ? 'A' : '';
       const SEQ = 'UUDDLRLRBA';
       if (norm) {
+        if (Date.now() - this.codeAt > 2500) this.codeBuf = [];
+        this.codeAt = Date.now();
         const trial = [...this.codeBuf, norm].join('');
         if (SEQ.startsWith(trial)) {
           this.codeBuf.push(norm);
@@ -306,7 +338,7 @@ export class MenuScene extends Phaser.Scene {
               .setShadow(2, 2, 'rgba(0,0,0,.7)', 0, true, true);
             this.tweens.add({ targets: t, scale: 1.15, duration: 300, yoyo: true });
           }
-          if (this.codeBuf.length >= 2) return;   // đang nhập mã: không điều hướng menu
+          /* điều hướng menu vẫn chạy song song: mã bí mật không nuốt phím */
         } else this.codeBuf = norm === 'U' ? ['U'] : [];
       }
     }

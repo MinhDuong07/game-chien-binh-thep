@@ -58,7 +58,9 @@ const topic = (code: string, ch: string) => 'cbt/' + code.toUpperCase() + '/' + 
 const sid = Math.random().toString(16).slice(2, 10);
 
 let timers: number[] = [];
-function later(ms: number, fn: () => void) { timers.push(window.setTimeout(fn, ms)); }
+let peerSid = '';
+function later(ms: number, fn: () => void) { const id = window.setTimeout(() => {
+  timers = timers.filter(t => t !== id); fn(); }, ms); timers.push(id); }
 function every(ms: number, fn: () => void) { timers.push(window.setInterval(fn, ms)); }
 function clearTimers() { timers.forEach(t => { clearTimeout(t); clearInterval(t); }); timers = []; }
 
@@ -113,7 +115,8 @@ function publish(ch: string, m: any, retain = false, onlyUrl = '') {
   if (!retain && !onlyUrl && (m.t === 'snap' || m.t === 'input' ||
       m.t === 'act' || m.t === 'ping')) {
     const dc = m.t === 'act' ? dcRel : dcFast;
-    if (dc && dc.readyState === 'open') {
+    if (dc && dc.readyState === 'open' &&
+        ((m.t === 'act' || (dc.bufferedAmount || 0) < 262144))) {
       try { dc.send(body); return; } catch { /* rơi xuống MQTT */ }
     }
   }
@@ -175,6 +178,7 @@ function connectAll(onFirst: () => void, onFail: () => void,
 function accept(url: string, payload: Buffer, warn: (s: string) => void): any {
   let m: any; try { m = JSON.parse(payload.toString()); } catch { return null; }
   if (!m || m._sid === sid) return null;
+  if (peerSid && m._sid !== peerSid && m.t !== 'hello') return null;
   peerBrokers.add(url);
   if (!bestBroker) { bestBroker = url; net.broker = url; }
   if (m._seq != null) {
@@ -249,6 +253,7 @@ function wireDc(dc: RTCDataChannel) {
   dc.onmessage = ev => {
     let m: any; try { m = JSON.parse(ev.data); } catch { return; }
     if (!m || m._sid === sid) return;
+    if (peerSid && m._sid !== peerSid) return;
     if (m._seq != null) {           // lọc trùng start/ready gửi cả 2 đường
       const key = m._sid + ':' + m._seq;
       if (seen.has(key)) return;
@@ -279,6 +284,12 @@ function setupPc(): RTCPeerConnection | null {
   pc.ondatachannel = e => wireDc(e.channel);
   pc.oniceconnectionstatechange = () => {
     if (!pc) return;
+    if (pc.iceConnectionState === 'connected' ||
+        pc.iceConnectionState === 'completed') rtcRetries = 0;
+    if (pc.iceConnectionState === 'disconnected') {
+      net.transport = 'mqtt';
+      try { pc.restartIce(); } catch { /* MQTT dự phòng */ }
+    }
     if (pc.iceConnectionState === 'failed' ||
         pc.iceConnectionState === 'closed') {
       net.transport = 'mqtt';   // dự phòng MQTT, game không gián đoạn
@@ -320,6 +331,8 @@ async function handleRtc(m: any) {
   if (rtcOff()) return;
   try {
     if (m.kind === 'offer' && net.role === 'guest') {
+      if (pc && (pc.iceConnectionState === 'failed' ||
+          pc.iceConnectionState === 'closed')) closePc();
       const p = setupPc(); if (!p) return;
       await p.setRemoteDescription(m.sdp);
       for (const c of iceQueue) await p.addIceCandidate(c).catch(() => {});
@@ -342,7 +355,8 @@ async function handleRtc(m: any) {
 export function hostRoom(code: string, onReady: () => void,
                          onGuest: () => void, onErr: (s: string) => void,
                          _onCode?: (c: string) => void) {
-  closeNet();
+  const keepMsg = net.onMessage, keepStatus = net.onStatus;
+  closeNet(); net.onMessage = keepMsg; net.onStatus = keepStatus;
   net.role = 'host'; net.code = code.toUpperCase();
   let guestSeen = false, lastGuestAt = 0, closedFired = false;
   const presence = () => publish('ctl', { t: 'presence', ts: Date.now() }, true);
@@ -389,10 +403,16 @@ export function hostRoom(code: string, onReady: () => void,
       }
       if (m.t === 'ingame' || m.t === 'act') guestInGame = true;
       if (m.t === 'hello') {
-        publish('host', { t: 'ack' });          // xác nhận ngay, mọi broker
-        if (!guestSeen) { guestSeen = true; net.connected = true; onGuest();
-          startRtcHost(); }                     // v5.5: mở P2P song song
-        else return;                            // hello lặp: không giao lại
+        publish('host', { t: 'ack' });
+        if (!guestSeen) { guestSeen = true; peerSid = m._sid || '';
+          net.connected = true; onGuest(); startRtcHost(); }
+        else if (closedFired && m._sid && m._sid !== peerSid) {
+          // khách vào lại sau rớt mạng: phiên mới, gửi lại start hiện tại
+          peerSid = m._sid; closedFired = false; net.connected = true;
+          lastInputSeq = -1; guestInGame = false; closePc(); startRtcHost();
+          if (lastStart) publish('host', lastStart);
+          net.onStatus?.('Đồng đội đã vào lại phòng');
+        } else return;
       }
       net.onMessage?.(m);
     };
@@ -411,7 +431,8 @@ export function hostRoom(code: string, onReady: () => void,
 export function joinRoom(code: string, onJoined: () => void,
                          onErr: (s: string) => void,
                          onStep?: (s: string) => void) {
-  closeNet();
+  const keepMsg = net.onMessage, keepStatus = net.onStatus;
+  closeNet(); net.onMessage = keepMsg; net.onStatus = keepStatus;
   code = code.toUpperCase();
   net.role = 'guest'; net.code = code;
   let joined = false, failed = false, started = false, readyLoop = false;
@@ -455,7 +476,7 @@ export function joinRoom(code: string, onJoined: () => void,
       if (m.t === 'presence') { markJoined(); return; }
       if (m.t === 'ack') { markJoined(); return; }
       if (m.t === 'start') {
-        started = true; markJoined();
+        peerSid = m._sid || peerSid; started = true; markJoined();
         // báo chủ phòng đã vào game để ngừng gửi lại start
         publish('guest', { t: 'ingame' });
         later(600, () => publish('guest', { t: 'ingame' }));
@@ -479,6 +500,10 @@ export function joinRoom(code: string, onJoined: () => void,
 export function netSend(m: any) {
   if (!net.role) return;
   publish(net.role === 'host' ? 'host' : 'guest', m);
+  if (m.t === 'act' && (m.a === 'pause' || m.a === 'enter')) {
+    later(250, () => { if (net.role) publish(net.role === 'host' ? 'host' : 'guest', m); });
+    later(600, () => { if (net.role) publish(net.role === 'host' ? 'host' : 'guest', m); });
+  }
   // Host gửi lại lệnh start mỗi giây tới khi khách xác nhận đã vào game
   // (khách gửi ingame/phím), tối đa 40 lần — mất một gói không kẹt phòng.
   if (net.role === 'host' && m.t === 'start' && !lastStart) {
@@ -506,6 +531,7 @@ export function closeNet() {
   net.remoteInput = { left: false, right: false, up: false, down: false,
     shoot: false, jump: false, aimLock: false };
   net.client = null; net.connected = false; net.role = null; net.broker = '';
+  peerSid = ''; net.onMessage = null; net.onClose = null; net.onStatus = null;
 }
 export function roomLink(code: string): string {
   const u = new URL(location.href);

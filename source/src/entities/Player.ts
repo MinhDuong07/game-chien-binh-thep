@@ -4,9 +4,9 @@ export interface InputState { left: boolean; right: boolean; up: boolean;
   down: boolean; shoot: boolean; jump: boolean; aimLock?: boolean;
   proneDown?: boolean }
 
-const RUN_SPEED = 302;           // ~4.6px/frame ở 60fps
-const ACCEL_GROUND = 2600, ACCEL_AIR = 1700;
-const JUMP_VEL = -830;           // trọng lực 2400 -> cao ~143px, bay ~0.69s
+const RUN_SPEED = 330;           // ~4.6px/frame ở 60fps
+const ACCEL_GROUND = 6500, ACCEL_AIR = 5200;
+const JUMP_VEL = -900;           // trọng lực 2400 -> cao ~143px, bay ~0.69s
 
 export class Player extends Phaser.Physics.Arcade.Sprite {
   face = 1; prone = false; weapon = ''; weaponLv = 1; rapid = false;
@@ -36,7 +36,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     } else {
       this.setOrigin(.5, 1).setDepth(20);
       (this.body as Phaser.Physics.Arcade.Body).setSize(20, 48).setOffset(22, 24);
-      this.setMaxVelocity(RUN_SPEED, 920);
+      this.setMaxVelocity(RUN_SPEED, 1080);
+      (this.body as Phaser.Physics.Arcade.Body).setGravityY(350);
     }
     if (!topDown) this.setScale(1.3);   // nhân vật to như video gốc
     this.arm = scene.add.image(x, y - 60, idx ? 'arm2' : 'arm').setOrigin(.1, .5)
@@ -48,6 +49,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     if (this.topDown) return { ...this.tdDir };
     if (this.prone) return { x: this.face, y: inp.up ? -1 : 0 };
     if (inp.up) return { x: inp.left ? -1 : inp.right ? 1 : 0, y: -1 };
+    if (inp.down && (inp.left || inp.right)) return { x: inp.left ? -1 : 1, y: 1 };
     if (!this.body!.blocked.down && !this.body!.touching.down && inp.down)
       return { x: inp.left ? -1 : inp.right ? 1 : 0, y: 1 };
     return { x: this.face, y: 0 };
@@ -64,7 +66,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   }
   muzzlePos(inp: InputState): { x: number; y: number; ang: number } {
     const s = this.shoulder(), ang = this.aimAngle(inp);
-    const d = this.topDown ? 34 : 64;
+    const d = this.topDown ? 34 : 52;
     return { x: s.x + Math.cos(ang) * d, y: s.y + Math.sin(ang) * d, ang };
   }
 
@@ -74,15 +76,15 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     // giữ nguyên scale 1.3 ở mọi tư thế (tween đáp đất từng kéo scale về ~1
     // làm nhân vật nằm trông nhỏ/bẹp — lỗi người chơi chụp được)
     this.setScale(1.3);
-    if (v) { this.setTexture(this.idx ? 'player2_prone' : 'player_prone'); (this.body as Phaser.Physics.Arcade.Body).setSize(46, 18).setOffset(17, 26); }
+    if (v) { this.setVelocityX(0); this.setTexture(this.idx ? 'player2_prone' : 'player_prone'); (this.body as Phaser.Physics.Arcade.Body).setSize(46, 18).setOffset(17, 26); }
     else { this.setTexture(this.idx ? 'player2' : 'player', 0); (this.body as Phaser.Physics.Arcade.Body).setSize(20, 48).setOffset(22, 24); }
   }
 
   updatePlayer(time: number, inp: InputState, canDrop: () => boolean) {
     const body = this.body!;
     const onGround = body.blocked.down || body.touching.down || this.externalGround;
-    if (onGround) this.coyoteUntil = time + 115;
-    if (inp.jump && !this.prevJump) this.jumpBufUntil = time + 115;
+    if (onGround) this.coyoteUntil = time + 90;
+    if (inp.jump && !this.prevJump) this.jumpBufUntil = time + 90;
     if (!this.wasGround && onGround && this.prevVy > 320) {
       this.onLand(this.x, this.y);
       this.scene.tweens.add({ targets: this, scaleY: 1.17, scaleX: 1.4, duration: 70,
@@ -105,10 +107,10 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     const target = this.prone ? 0 : (inp.right ? RUN_SPEED : 0) - (inp.left ? RUN_SPEED : 0);
     if (target !== 0) {
       this.setAccelerationX(Math.sign(target) * (onGround ? ACCEL_GROUND : ACCEL_AIR));
-      this.setDragX(onGround ? 300 : 60);
+      this.setDragX(onGround ? 0 : 60);
     } else {
       this.setAccelerationX(0);
-      this.setDragX(onGround ? 2100 : 260);
+      this.setDragX(onGround ? 6500 : 1800);
     }
 
     if (time < this.jumpBufUntil && wantProne && onGround && canDrop()) {
@@ -120,15 +122,11 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       if (this.prone) this.setProne(false);   // đang nằm trên đất đặc + nhảy = đứng dậy nhảy
       this.jumpBufUntil = 0; this.coyoteUntil = 0; this.jumpCut = false;
       // Super Contra: ↑+nhảy = cao, ↓+hướng+nhảy = thấp ngắn, thường ở giữa
-      const jv = inp.up ? JUMP_VEL * 1.22
-        : inp.down && (inp.left || inp.right) ? JUMP_VEL * .62 : JUMP_VEL;
+      const jv = JUMP_VEL;   // một cung lộn cố định như bản gốc
       this.lastJumpVel = jv; this.jumpAt = time;
       this.setVelocityY(jv); this.onJump();
       this.scene.tweens.add({ targets: this, scaleY: 1.39, scaleX: 1.22, duration: 80,
         yoyo: true, ease: 'Quad.easeOut' });
-    }
-    if (!inp.jump && this.prevJump && body.velocity.y < -280 && !this.jumpCut) {
-      this.setVelocityY(body.velocity.y * .45); this.jumpCut = true;
     }
     this.prevJump = inp.jump;
 
@@ -141,7 +139,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
         // (khung 11-14), KHÔNG xoay sprite tại runtime — xoay sprite làm thân
         // quay quanh điểm neo lệch, nhìn như gãy ngang (lỗi người chơi báo).
         this.anims.stop(); this.rotation = 0;
-        const step = Math.floor(Math.max(0, time - this.jumpAt) / 95) % 4;
+        const step = Math.floor(Math.max(0, time - this.jumpAt) / 160) % 4;
         this.setFrame(11 + (this.face > 0 ? step : (4 - step) % 4));
       } else if (this.rotation !== 0) this.rotation = 0;
       else if (Math.abs(body.velocity.x) > 24) {
@@ -159,7 +157,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
 
     // tay + súng xoay theo hướng ngắm
     const s = this.shoulder(), ang = this.aimAngle(inp);
-    this.arm.setVisible(!this.topDown && !this.dead && onGround)
+    this.arm.setVisible(!this.topDown && !this.dead)
       .setPosition(s.x, s.y).setRotation(ang).setFlipY(this.face < 0);
     const showMuzzle = time < this.muzzleUntil;
     this.muzzle.setVisible(showMuzzle);
@@ -177,7 +175,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     const dx = (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
     const dy = (inp.down ? 1 : 0) - (inp.up ? 1 : 0);
     if ((dx || dy) && !inp.aimLock) this.tdDir = { x: dx, y: dy };
-    const sp = 292, m = dx && dy ? sp * .7071 : sp;
+    const sp = 318, m = dx && dy ? sp * .7071 : sp;
     this.setVelocity(dx * m, dy * m);
     const dirs = [[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1],[0,-1],[1,-1]];
     const fi = dirs.findIndex(d => d[0] === this.tdDir.x && d[1] === this.tdDir.y);

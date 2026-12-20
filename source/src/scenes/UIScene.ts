@@ -50,13 +50,13 @@ export class UIScene extends Phaser.Scene {
     
     this.weaponT = this.add.text(-999, -999, '', st(14)).setOrigin(.5);
     this.bossGfx = this.add.graphics();
-    this.bossT = this.add.text(W / 2, 66, '', st(13, '#ffb3ba')).setOrigin(.5);
+    this.bossT = this.add.text(W / 2, 86, '', st(13, '#ffb3ba')).setOrigin(.5);
     this.p2T = this.add.text(W - 14, 54, '', st(14, '#ffc4b8')).setOrigin(1, .5).setShadow(2,2,'rgba(0,0,0,.7)',0,true,true);
-    this.hyperT = this.add.text(120, 54, '', st(14, '#8cdcff')).setOrigin(0, .5)
+    this.hyperT = this.add.text(250, 54, '', st(14, '#8cdcff')).setOrigin(0, .5)
       .setShadow(2, 2, 'rgba(0,0,0,.6)', 0, true, true);
     this.msgT = this.add.text(W / 2, 118, '', st(26, '#ffe27a')).setOrigin(.5)
       .setShadow(2, 2, 'rgba(0,0,0,.6)', 0, true, true);
-    this.fpsT = this.add.text(W / 2, 16, '', st(14, '#8cdc96')).setOrigin(.5)
+    this.fpsT = this.add.text(14, 100, '', st(13, '#8cdc96')).setOrigin(0, .5)
       .setShadow(1, 1, 'rgba(0,0,0,.7)', 0, true, true);
     this.game.events.on('hud', this.onHud, this);
     this.events.once('shutdown', () => this.game.events.off('hud', this.onHud, this));
@@ -72,7 +72,9 @@ export class UIScene extends Phaser.Scene {
       ? pl.weapon + (pl.weaponLv > 1 ? '★' : '') + (pl.rapid ? 'R' : '')
       : pl.rapid ? 'R' : 'THƯỜNG';
     this.setCached('s1', this.scoreT,
-      '1P' + (wlabel(p1) !== 'THƯỜNG' ? ' · ' + wlabel(p1) : ''));
+      '1P ' + String(p1.score).padStart(6, '0') +
+      (wlabel(p1) !== 'THƯỜNG' ? ' · ' + wlabel(p1) : '') +
+      ' · AREA ' + (d.stage + 1));
     this.setCached('hp', this.hpT, d.showHp ? '♥'.repeat(Math.max(0, p1.hp)) : '');
     const livesKey = p1.lives + '/' + (p2 ? p2.lives : -1);
     if (livesKey !== this.livesCache) {
@@ -82,7 +84,8 @@ export class UIScene extends Phaser.Scene {
         ic.setVisible(!!p2 && i < Math.min(p2.lives, 10)));
     }
     this.setCached('s2', this.p2T,
-      p2 ? '2P' + (wlabel(p2) !== 'THƯỜNG' ? ' · ' + wlabel(p2) : '') : '');
+      p2 ? '2P ' + String(p2.score).padStart(6, '0') +
+        (wlabel(p2) !== 'THƯỜNG' ? ' · ' + wlabel(p2) : '') : '');
     this.setCached('hyper', this.hyperT, d.hyper > 0 ? '💣×' + d.hyper : '');
     this.setCached('msg', this.msgT, d.msg);
     this.setCached('fps', this.fpsT,
@@ -99,12 +102,12 @@ export class UIScene extends Phaser.Scene {
         this.bossFrac = frac;
         const g = this.bossGfx; g.clear();
         const bw = 520, bx = (W - bw) / 2;
-        g.fillStyle(0x000000, .65); g.fillRect(bx - 2, 40, bw + 4, 15);
-        g.fillStyle(0xffcf7a, 1); g.fillRect(bx, 46, bw * this.bossLag, 13);
-        g.fillStyle(0xff3b4e, 1); g.fillRect(bx, 46, bw * frac, 13);
-        g.fillStyle(0xff8a96, 1); g.fillRect(bx, 46, bw * frac, 5);
+        g.fillStyle(0x000000, .65); g.fillRect(bx - 2, 58, bw + 4, 15);
+        g.fillStyle(0xffcf7a, 1); g.fillRect(bx, 64, bw * this.bossLag, 13);
+        g.fillStyle(0xff3b4e, 1); g.fillRect(bx, 64, bw * frac, 13);
+        g.fillStyle(0xff8a96, 1); g.fillRect(bx, 64, bw * frac, 5);
         g.fillStyle(0x000000, .4);
-        for (let k = 1; k < 10; k++) g.fillRect(bx + bw * k / 10, 46, 2, 13);
+        for (let k = 1; k < 10; k++) g.fillRect(bx + bw * k / 10, 64, 2, 13);
         this.setCached('boss', this.bossT, STAGES[d.stage].boss + '  ' +
           Math.max(0, Math.ceil(d.bossHp)) + '/' + d.bossMax);
       }

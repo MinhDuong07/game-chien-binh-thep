@@ -15,7 +15,7 @@
 <link rel="icon" href="./assets/icon-192.png">
 <style>
   *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-  html,body{width:100%;height:100%;height:100dvh;overflow:hidden;background:#060d14;position:fixed;inset:0;-webkit-touch-callout:none;
+  html,body{width:100%;height:100%;height:100dvh;overflow:hidden;background:radial-gradient(120% 100% at 50% 0%,#12283c 0%,#060d14 70%);position:fixed;inset:0;-webkit-touch-callout:none;
     font-family:"Segoe UI",system-ui,Arial,sans-serif;
     -webkit-user-select:none;user-select:none;touch-action:none;overscroll-behavior:none}
   #game{position:fixed;inset:0}
@@ -57,7 +57,7 @@
     color:#fff;font-weight:900;display:flex;align-items:center;justify-content:center;
     touch-action:none;z-index:5;box-shadow:0 0 0 5px rgba(140,220,255,.18)}
   .tbtn.on{opacity:.92;box-shadow:0 0 0 5px rgba(255,217,77,.55)}
-  #btnJump small{font-size:15px;font-weight:900;margin-left:1px}
+  #btnJump small{font-size:calc(13px*var(--ts,1));font-weight:900;margin-left:1px}
   /* A xanh dưới-trái = BẮN · B cam trên-phải = NHẢY/BOM (như ảnh tham chiếu) */
   #btnShoot{right:calc(104px*var(--ts,1) + env(safe-area-inset-right));
     bottom:calc(34px + env(safe-area-inset-bottom));
@@ -82,7 +82,7 @@
   #btnPause{display:none}
   body.inplay #btnPause{display:flex}
   /* vùng chạm ẩn rộng hơn hình nút 14px mỗi phía, dễ bấm trúng */
-  .tbtn::after{content:'';position:absolute;inset:-14px;border-radius:50%}
+  .tbtn::after{content:'';position:absolute;inset:-8px;border-radius:50%}
   #dpad::before{content:'';position:absolute;inset:-24px;border-radius:50%} /* vùng chạm ẩn giữ nguyên dù hình nhỏ lại */
   /* nút TẢI GAME nổi bật ở menu/màn tải, ẩn khi vào trận */
   #btnInstall{position:fixed;left:calc(12px + env(safe-area-inset-left));
@@ -118,7 +118,7 @@
 </div>
 <div id="btnShoot" class="tbtn touchUI" title="A · Bắn">A</div>
 <div id="btnJump" class="tbtn touchUI" title="B · Nhảy / Bom">B</div>
-<div id="btnInstall" title="Tải / cài game về máy">⬇ TẢI GAME</div>
+<div id="btnInstall" role="button" aria-label="Tải game" title="Tải / cài game về máy">⬇ TẢI GAME</div>
 <div id="installGuide"><div class="card">
   <h2>⬇ TẢI CHIẾN BINH THÉP VỀ MÁY</h2>
   <div id="installGuideBody"></div>
@@ -127,8 +127,8 @@
     <button id="installClose">ĐÓNG</button>
   </div>
 </div></div>
-<div id="btnFull" class="sbtn" title="Toàn màn hình (F)">⛶</div>
-<div id="btnPause" class="sbtn" title="Tạm dừng (P)">❚❚</div>
+<div id="btnFull" class="sbtn" role="button" aria-label="Toàn màn hình" title="Toàn màn hình (F)">⛶</div>
+<div id="btnPause" class="sbtn" role="button" aria-label="Tạm dừng" title="Tạm dừng (P)">❚❚</div>
 <div id="rotateHint">↻ Xoay ngang máy để chơi tốt nhất</div>
 <div id="toast"></div>
 <script type="module" src="/src/main.ts"></script>

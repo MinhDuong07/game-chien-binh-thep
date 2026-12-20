@@ -71,10 +71,15 @@ export function bindInstall() {
     e.preventDefault(); doInstall();
   });
   addEventListener('cbt-install', () => doInstall());
-  document.getElementById('installClose')?.addEventListener('pointerdown', e => {
-    e.preventDefault();
+  const closeGuide = () =>
     document.getElementById('installGuide')?.classList.remove('show');
+  document.getElementById('installClose')?.addEventListener('pointerdown', e => {
+    e.preventDefault(); closeGuide();
   });
+  document.getElementById('installGuide')?.addEventListener('pointerdown', e => {
+    if (e.target === e.currentTarget) closeGuide();
+  });
+  addEventListener('keydown', e => { if (e.code === 'Escape') closeGuide(); });
   refreshBtn();
 }
 export const installState = () => ({

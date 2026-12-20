@@ -14,7 +14,7 @@ IPHONE / IPAD (Safari):
 2. Bấm nút Chia sẻ (hình vuông có mũi tên lên) → "Thêm vào MH chính" → "Thêm".
 3. Mở biểu tượng ngoài màn hình chính, xoay ngang máy và chơi.
 Lưu ý: Safari trên iPhone không cho web vào toàn màn hình thật như Android;
-bản cài từ Màn hình chính là cách gần nhất và không còn thanh địa chỉ.
+bản cài từ Màn hình chính mở toàn màn hình, không còn thanh địa chỉ.
 
 PC / LAPTOP (Chrome hoặc Edge):
 1. Mở link game, bấm biểu tượng cài đặt ở cuối thanh địa chỉ,
@@ -25,7 +25,7 @@ PC / LAPTOP (Chrome hoặc Edge):
 CÁCH CHƠI:
 - Giữ ↓ để nằm bắn thấp; ↓ + Nhảy để tụt xuống bục; ngắm xuống khi đang nhảy.
 - Bắn hạ tàu bay và cảm biến đỏ để lấy vũ khí M/S/L/F/R/B.
-- Cuối mỗi màn có trùm: chỉ bắn vào điểm yếu phát sáng màu đỏ.
+- Cuối mỗi màn có trùm: bắn thân mất máu, điểm yếu đỏ chí mạng x3.
 - Tiến trình, điểm cao và cài đặt tự lưu trên máy của bạn.
 
 File game-contra.html (bản 1 file) mở trực tiếp bằng trình duyệt, chơi offline,

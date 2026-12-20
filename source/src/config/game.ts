@@ -1,16 +1,16 @@
 export const W = 960, H = 540, GY = 470;
-export const VERSION = 'v5.9 · Phaser Engine';
+export const VERSION = 'v6.1 · Phaser Engine';
 /** Zoom camera ra xa: thấy nhiều sân hơn, nhân vật nhỏ tương đối như ảnh tham chiếu */
 export const CAM_ZOOM = .78, CAM_ZOOM_TD = .86;
 
 export interface Diff { name: string; hp: number; lives: number; enemyFire: number;
   enemySpeed: number; maxAlive: number; desc: string }
 export const DIFFS: Diff[] = [
-  { name: 'Dễ', hp: 3, lives: 5, enemyFire: 1.5, enemySpeed: .85, maxAlive: 7,
-    desc: '3 tim, 5 mạng, địch bắn chậm' },
-  { name: 'Thường', hp: 1, lives: 3, enemyFire: 1, enemySpeed: 1, maxAlive: 10,
+  { name: 'Dễ', hp: 3, lives: 4, enemyFire: 1.5, enemySpeed: .85, maxAlive: 7,
+    desc: '3 tim, REST 04, địch bắn chậm' },
+  { name: 'Thường', hp: 1, lives: 2, enemyFire: 1, enemySpeed: 1, maxAlive: 10,
     desc: 'Kinh điển: 1 phát trúng là mất mạng' },
-  { name: 'Khó', hp: 1, lives: 3, enemyFire: .65, enemySpeed: 1.2, maxAlive: 13,
+  { name: 'Khó', hp: 1, lives: 2, enemyFire: .65, enemySpeed: 1.2, maxAlive: 13,
     desc: 'Địch nhanh, đông và bắn dày' },
 ];
 
@@ -29,8 +29,8 @@ export const STAGES: StageCfg[] = [
 
 export interface Weapon { name: string; cd: number; speed: number; dmg: number; sfx: string }
 export const WEAPONS: Record<string, Weapon> = {
-  '': { name: 'Súng trường', cd: 165, speed: 680, dmg: 1, sfx: 'shoot' },
-  M: { name: 'Súng máy', cd: 85, speed: 720, dmg: 1, sfx: 'shoot_m' },
+  '': { name: 'Súng trường', cd: 130, speed: 750, dmg: 1, sfx: 'shoot' },
+  M: { name: 'Súng máy', cd: 85, speed: 800, dmg: 1, sfx: 'shoot_m' },
   S: { name: 'Đạn chùm', cd: 200, speed: 680, dmg: 1, sfx: 'shoot_s' },
   L: { name: 'Tia laser', cd: 280, speed: 920, dmg: 3, sfx: 'shoot_l' },
   F: { name: 'Cầu lửa', cd: 235, speed: 520, dmg: 2, sfx: 'shoot_f' },
@@ -38,20 +38,20 @@ export const WEAPONS: Record<string, Weapon> = {
 
 /** Boss v3: thân nhận sát thương, điểm yếu chí mạng x3. pattern = kiểu đòn. */
 export const BOSSES = [
-  { tex: 'boss_s1', w: 320, h: 220, hp: 30, pattern: 0, tint: 0xffffff, scale: 1 },
-  { tex: 'boss_s2', w: 300, h: 240, hp: 48, pattern: 1, tint: 0xffffff, scale: 1 },
-  { tex: 'boss_s3', w: 260, h: 340, hp: 42, pattern: 0, tint: 0xffffff, scale: 1 },
-  { tex: 'boss_s4', w: 240, h: 340, hp: 56, pattern: 2, tint: 0xffffff, scale: 1 },
-  { tex: 'boss_s5', w: 280, h: 300, hp: 64, pattern: 3, tint: 0xffffff, scale: 1 },
-  { tex: 'boss_s6', w: 340, h: 300, hp: 80, pattern: 4, tint: 0xffffff, scale: 1 },
-  { tex: 'boss_s7', w: 240, h: 320, hp: 86, pattern: 4, tint: 0xffffff, scale: 1 },
-  { tex: 'boss_s8', w: 260, h: 360, hp: 100, pattern: 4, tint: 0xffffff, scale: 1 },
+  { tex: 'boss_s1', w: 340, h: 240, hp: 70, pattern: 0, tint: 0xffffff, scale: 1 },
+  { tex: 'boss_s2', w: 320, h: 260, hp: 100, pattern: 1, tint: 0xffffff, scale: 1 },
+  { tex: 'boss_s3', w: 320, h: 340, hp: 92, pattern: 0, tint: 0xffffff, scale: 1 },
+  { tex: 'boss_s4', w: 300, h: 340, hp: 118, pattern: 2, tint: 0xffffff, scale: 1 },
+  { tex: 'boss_s5', w: 340, h: 300, hp: 134, pattern: 3, tint: 0xffffff, scale: 1 },
+  { tex: 'boss_s6', w: 340, h: 300, hp: 156, pattern: 4, tint: 0xffffff, scale: 1 },
+  { tex: 'boss_s7', w: 300, h: 340, hp: 172, pattern: 4, tint: 0xffffff, scale: 1 },
+  { tex: 'boss_s8', w: 320, h: 360, hp: 208, pattern: 4, tint: 0xffffff, scale: 1 },
 ];
 
 export const ESTATS: Record<string, { hp: number; score: number }> = {
-  runner: { hp: 1, score: 100 }, shooter: { hp: 2, score: 200 },
+  runner: { hp: 1, score: 100 }, shooter: { hp: 1, score: 200 },
   turret: { hp: 4, score: 300 }, sniper: { hp: 2, score: 300 },
-  drone: { hp: 2, score: 250 }, hopper: { hp: 2, score: 200 },
+  drone: { hp: 1, score: 250 }, hopper: { hp: 2, score: 200 },
   spitter: { hp: 3, score: 300 }, carrier: { hp: 1, score: 500 },
   tank: { hp: 14, score: 1000 },
 };
@@ -166,7 +166,7 @@ function stage1(): Layout {           // RỪNG — theo Contra màn 1: rừng, 
   L.ledge(2480, 382, 300);                            // gờ đất cao
   L.enemy('sniper', 2660, 382);                       // bắn tỉa trên gờ
   L.plat(2860, 296, 210);                             // nhảy từ gờ lên bục cây
-  L.enemy('runner', 2620);                            // lính chạy dưới gờ
+  L.enemy('runner', 2400);                            // lính chạy trước gờ
   L.crate(2960);                                      // thùng thấp làm chỗ núp
   L.bunker(3220, 'S');                                // cảm biến S trên tường bunker
   L.enemy('shooter', 3270, 340);                      // lính trên nóc bunker
@@ -306,8 +306,8 @@ function stageBaseOut(): Layout {     // MÀN 1 CĂN CỨ NGOÀI — sân bê t�
   L.carrier(500, 'S'); L.carrier(740, 'S');           // S rồi S trùng -> Lv2 sớm
   L.enemy('turret', 1460);                            // pháo mặt đất, làn trống
   L.crate(1240);
-  L.slope(1520, 180, 60, 1); L.ledge(1700, 410, 240); L.slope(1820, 170, 70, 1); L.ledge(1990, 340, 240); // dốc mái căn cứ
-  L.enemy('sniper', 2140, 340); L.enemy('runner', 1900);
+  L.slope(1520, 180, 60, 1); L.ledge(1700, 410, 240); L.slope(1820, 170, 70, 1, 410); L.ledge(1990, 340, 240); // dốc mái căn cứ
+  L.enemy('sniper', 2140, 340); L.enemy('runner', 1860, 410);
   L.ground(2230, 1370);
   L.bunker(2720, 'M'); L.enemy('shooter', 2770, 340);
   L.trap('flame', 2920); L.trap('flame', 3180);       // tia lửa nhà chứa nhiên liệu
@@ -340,8 +340,16 @@ function buildTopDown(idx: number): BuiltStage {
     if (i % 2 === 0) { wall(70, y, 300); crate(560, y); crate(640, y); }
     else { wall(590, y, 300); crate(250, y); crate(330, y); }
   });
+  // cửa phòng phá được (kiểu Super C): vách ngang + cửa thùng HP cao ở giữa,
+  // màn 6 lệch cửa sang bên để không trùng hình màn 2
+  const doorY = [len - 1325, len - 2225];
+  doorY.forEach((y, i) => {
+    const dx = alien ? (i ? 700 : 260) : 480;
+    wall(70, y, dx - 98); wall(dx + 28, y, 890 - dx - 28);
+    obstacles.push({ x: dx - 28, y, w: 56, h: 56, kind: 'crate', hp: alien ? 14 : 10 });
+  });
   wall(70, 620, 240); wall(650, 620, 240);            // cổng vào sân boss
-  crate(452, len-480);                                // thùng giữa đường đầu màn
+  crate(250, len-480);                                // thùng giữa đường đầu màn
   const kinds = alien
     ? ['hopper','runner','spitter','hopper','turret','runner','spitter','tank','hopper','runner','turret','spitter']
     : ['runner','shooter','runner','turret','shooter','runner','tank','shooter','turret','runner','shooter','tank'];
@@ -350,13 +358,15 @@ function buildTopDown(idx: number): BuiltStage {
     foe(k, i % 3 === 0 ? 200 : i % 3 === 1 ? 760 : 480, y);
     if (i % 2 === 0) foe(alien ? 'hopper' : 'runner', i % 4 === 0 ? 820 : 140, y - 90);
   });
+  for (const s of spawns) for (const o of obstacles)
+    if (s.x > o.x - 20 && s.x < o.x + o.w + 20 && s.y > o.y - 20 && s.y < o.y + o.h + 20) s.x = 480;
   // vật phẩm: hyper shell + vũ khí trùng để cộng dồn
   pickups.push({ x: 480, y: len - 560, letter: 'H' });
   pickups.push({ x: 180, y: len - 1400, letter: alien ? 'F' : 'S' });
   pickups.push({ x: 780, y: len - 1850, letter: alien ? 'F' : 'S' });
   pickups.push({ x: 480, y: len - 2300, letter: 'H' });
   pickups.push({ x: 200, y: 1050, letter: 'H' });
-  pickups.push({ x: 760, y: 900, letter: alien ? 'L' : 'M' });
+  pickups.push({ x: 480, y: 900, letter: alien ? 'L' : 'M' });
   const tdTraps: TdTrap[] = alien
     ? [{ x: 330, y: len - 980, w: 300, h: 90, kind: 'spike', phase: 0 },
        { x: 130, y: len - 1900, w: 280, h: 90, kind: 'spike', phase: .5 },

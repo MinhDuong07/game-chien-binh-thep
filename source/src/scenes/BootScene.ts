@@ -10,10 +10,11 @@ export class BootScene extends Phaser.Scene {
       { fontSize: '22px', color: '#bfe8ff', fontStyle: 'bold' }).setOrigin(.5);
     this.load.on('progress', (v: number) => { bar.width = 412 * v; bar.x = 480 - 206; });
     this.load.on('complete', () => label.destroy());
+    this.load.on('loaderror', (f: any) => label.setText('LỖI TẢI: ' + f.key + ' — kiểm tra mạng rồi mở lại'));
 
     for (const n of ['player', 'player2', 'runner', 'shooter', 'sniper'])
       this.load.spritesheet(n, A + n + '.png', { frameWidth: 64, frameHeight: 72 });
-    for (const n of ['player_prone', 'player2_prone', 'runner_prone', 'shooter_prone', 'sniper_prone', 'arm2', 'medal', 'medal2'])
+    for (const n of ['player_prone', 'player2_prone', 'arm2', 'medal', 'medal2'])
       this.load.image(n, A + n + '.png');
     this.load.spritesheet('hopper', A + 'hopper.png', { frameWidth: 56, frameHeight: 56 });
     this.load.spritesheet('spitter', A + 'spitter.png', { frameWidth: 64, frameHeight: 76 });
@@ -21,8 +22,8 @@ export class BootScene extends Phaser.Scene {
     for (const n of ['arm', 'muzzle', 'turret', 'drone', 'carrier', 'core', 'bullet',
       'bullet_s', 'laser', 'fireball', 'ebullet', 'rock', 'dot', 'sensor', 'pickup', 'bridge', 'water',
       'td_turret', 'td_tank', 'td_hopper', 'td_spitter', 'td_floor1', 'td_floor4',
-      'td_wall1', 'td_wall4', 'td_crate', 'td_boss_tank', 'td_boss_alien',
-      'boss_heli', 'flame', 'spike', 'hyper'])
+      'td_wall1', 'td_wall4', 'td_crate',
+      'boss_heli', 'flame', 'spike'])
       this.load.image(n, A + n + '.png');
     for (const n of ['td_player', 'td_player2', 'td_runner', 'td_shooter'])
       this.load.spritesheet(n, A + n + '.png', { frameWidth: 56, frameHeight: 56 });
@@ -51,6 +52,7 @@ export class BootScene extends Phaser.Scene {
     mk('player-run', 'player', [3, 4, 5, 6, 7, 8], 13);
     mk('player2-run', 'player2', [3, 4, 5, 6, 7, 8], 13);
     mk('runner-run', 'runner', [3, 4, 5, 6, 7, 8], 11);
+    mk('shooter-run', 'shooter', [3, 4, 5, 6, 7, 8], 11);
     mk('hopper-hop', 'hopper', [0, 1], 6);
     mk('spitter-pulse', 'spitter', [0, 1], 5);
     mk('explode', 'explosion', [0, 1, 2, 3, 4, 5], 18, 0);
