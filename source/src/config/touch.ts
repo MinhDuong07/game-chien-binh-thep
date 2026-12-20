@@ -135,6 +135,15 @@ export function bindTouch(onFirstTouch: () => void) {
     if (!document.body.classList.contains('playing')) resetTouch();
   }, { passive: true });
   if (matchMedia('(pointer:coarse)').matches) document.body.classList.add('touch');
+  // v5.7: khóa màn hình/chuyển app/mất focus giữa lúc giữ cần: pointerup
+  // không bao giờ tới, touch.x kẹt hướng cũ và nhịp tim phím gửi hướng đó
+  // mãi -> máy bỏ không nhân vật vẫn tự chạy. Mất focus là thả hết.
+  const releaseAll = () => { dpadId = null; resetTouch(); };
+  addEventListener('blur', releaseAll);
+  addEventListener('pagehide', releaseAll);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) releaseAll();
+  });
 }
 export function toast(msg: string) {
   const t = document.getElementById('toast'); if (!t) return;

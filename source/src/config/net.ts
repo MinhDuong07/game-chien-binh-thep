@@ -34,6 +34,7 @@ export const net = {
   // v5.5: gameplay ưu tiên WebRTC DataChannel trực tiếp (P2P/TURN),
   // MQTT chỉ còn bắt tay + dự phòng khi ICE không qua được.
   transport: 'mqtt' as 'mqtt' | 'p2p',
+  remoteInputAt: 0,   // v5.7: mốc nhận phím khách gần nhất (chống kẹt phím)
 };
 
 const CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -93,6 +94,7 @@ let startRepeats = 0;
 let guestInGame = false;
 let startDelivered = false;            // khách: chỉ giao lệnh start một lần
 let verWarned = false;
+let lastInputSeq = -1;   // v5.7: chỉ nhận gói phím mới hơn gói đã áp
 
 const HANDSHAKE = new Set(['presence', 'hello', 'ack', 'start', 'ready', 'ingame', 'ping', 'rtc']);
 // pong KHÔNG thuộc HANDSHAKE: chỉ trả về đúng broker ping đã tới để đo RTT
@@ -354,6 +356,15 @@ export function hostRoom(code: string, onReady: () => void,
         closedFired = true; net.connected = false; net.onClose?.();
       }
     });
+    // v5.7: máy khách khóa màn hình/chuyển app/đứng hình thì nhịp tim
+    // phím ngừng; quá 400ms không có gói phím mới -> phím về 0, nhân vật
+    // khách đứng yên thay vì chạy mãi theo phím cuối cùng.
+    every(200, () => {
+      if (guestInGame && net.remoteInputAt &&
+          Date.now() - net.remoteInputAt > 400)
+        net.remoteInput = { left: false, right: false, up: false,
+          down: false, shoot: false, jump: false, aimLock: false };
+    });
   }, () => onErr('Không nối được máy chủ phòng nào — kiểm tra mạng rồi THỬ LẠI.'),
   (c, url) => {
     c.subscribe(topic(code, 'guest'), { qos: 0 });
@@ -361,6 +372,14 @@ export function hostRoom(code: string, onReady: () => void,
     peerDeliver = (m: any) => {
       lastGuestAt = Date.now();
       if (m.t === 'input') {
+        // v5.7: kênh fast unordered/no-retransmit: gói phím CŨ (đang giữ
+        // phải) có thể tới SAU gói mới (đã thả) và ghi đè -> máy bỏ không
+        // vẫn tự di chuyển (video người chơi). Bỏ mọi gói không mới hơn.
+        if (typeof m._seq === 'number') {
+          if (m._seq <= lastInputSeq) return;
+          lastInputSeq = m._seq;
+        }
+        net.remoteInputAt = Date.now();
         if (typeof m.inp === 'number') {
           const inp: any = {};
           INP_BITS.forEach((k, i) => inp[k] = !!(m.inp & (1 << i)));
@@ -483,6 +502,9 @@ export function closeNet() {
   conns = []; peerBrokers = new Set(); seen = new Set();
   bestBroker = ''; rttByBroker.clear(); net.rtt = 0;
   lastStart = null; guestInGame = false; startDelivered = false; verWarned = false;
+  lastInputSeq = -1; net.remoteInputAt = 0;
+  net.remoteInput = { left: false, right: false, up: false, down: false,
+    shoot: false, jump: false, aimLock: false };
   net.client = null; net.connected = false; net.role = null; net.broker = '';
 }
 export function roomLink(code: string): string {

@@ -86,7 +86,7 @@ export class GameScene extends Phaser.Scene {
   private barrierDrawn = false; private trapDrawAt = 0;
   private snapBuf: { at: number; s: any }[] = [];
   // v5.4 netcode: jitter đệm nội suy, dự đoán nhân vật khách, id địch ổn định
-  private snapJitter = 30; private lastSnapAt = 0;
+  private snapJitter = 30; private lastSnapAt = 0; private lastSnapSeq = -1;
   private predX = 0; private predY = 0; private predInit = false;
   private lastGuestT = 0; private netIdSeq = 0; private snapCount = 0;
   private lastStaticSig = ''; private guestStatic: any = null;
@@ -122,7 +122,7 @@ export class GameScene extends Phaser.Scene {
     if (!this.run || !this.run.players) this.run = newRun(false);
     this.netRole = this.run.online ?? null;
     this.lastSnap = null; this.guestState = ''; this.snapBuf = []; this.lastInputJson = '';
-    this.predInit = false; this.lastGuestT = 0; this.snapJitter = 30; this.lastSnapAt = 0;
+    this.predInit = false; this.lastGuestT = 0; this.snapJitter = 30; this.lastSnapAt = 0; this.lastSnapSeq = -1;
     this.lastStaticSig = ''; this.guestStatic = null; this.snapCount = 0;
     this.hudSig = ''; this.aliveCacheAt = -1; this.frameNo = 0; this.playAt = 0;
     this.deadAt = [0, 0]; this.respawnBusy = [false, false]; this.lastMenuActAt = 0; this.ghostBoss = null; this.ghostCore = null;
@@ -346,8 +346,14 @@ export class GameScene extends Phaser.Scene {
     window.addEventListener('cbt-pause', onPauseBtn);
     const onVis = () => { if (document.hidden && this.state === 'play') this.pauseGame(); };
     document.addEventListener('visibilitychange', onVis);
+    // v5.7: mất focus giữa lúc giữ phím -> keyup không tới, phím kẹt
+    // isDown mãi, nhân vật tự chạy dù không ai chạm máy. Thả hết phím.
+    const onBlur = () => { resetTouch();
+      Object.values(this.keys).forEach(k => k.reset()); };
+    window.addEventListener('blur', onBlur);
     this.events.once('shutdown', () => {
       window.removeEventListener('cbt-pause', onPauseBtn);
+      window.removeEventListener('blur', onBlur);
       document.removeEventListener('visibilitychange', onVis);
       this.scene.stop('UI');
     });
@@ -363,6 +369,12 @@ export class GameScene extends Phaser.Scene {
           return;
         }
         if (m && m.t === 'snap') {
+          // v5.7: kênh fast không thứ tự: snapshot cũ tới muộn bị bỏ,
+          // không kéo nhân vật lùi lại rồi giật tới (tele khi nhảy).
+          if (typeof m._seq === 'number') {
+            if (m._seq <= this.lastSnapSeq) return;
+            this.lastSnapSeq = m._seq;
+          }
           const now = performance.now();
           if (this.lastSnapAt) {
             const gap = now - this.lastSnapAt;
@@ -480,10 +492,14 @@ export class GameScene extends Phaser.Scene {
     if (dyn instanceof Player && this.time.now < (dyn.getData('dropUntil') || 0)) return false;
     const b = dyn.body as Phaser.Physics.Arcade.Body;
     if (!b || !b.prev) return false;
-    // chỉ đáp khi chân ở trên mặt bục ở frame trước: tránh kẹt cạnh bục
-    // (va chạm ngang vô hình khi nhảy lên xuyên bục — video người chơi)
+    // Chỉ đáp khi chân ở trên/gần mặt bục ở frame trước: tránh kẹt cạnh
+    // bục khi nhảy xuyên lên. v5.7 nới dung sai + đo theo ĐÁY BODY thật
+    // (không theo dyn.y — nằm rạp/đứng đáy body lệch dyn.y khác nhau):
+    // bản cũ prevFeet<=+12 và dyn.y<=+24 quá hẹp, nhảy chéo vào bục muộn
+    // hoặc rơi nhanh là xuyên qua, đứng rồi lại rớt (video người chơi).
     const prevFeet = b.prev.y + b.height;
-    return b.velocity.y >= -10 && prevFeet <= tile.y + 12 && dyn.y <= tile.y + 24;
+    return b.velocity.y >= -60 && prevFeet <= tile.y + 16 &&
+      b.bottom <= tile.y + 36;
   }
 
   private readInput(idx = 0): InputState {
@@ -1969,7 +1985,11 @@ export class GameScene extends Phaser.Scene {
       if (code === 'KeyP' || code === 'Escape') netSend({ t: 'act', a: 'pause' });
       else if (code === 'ArrowUp' || code === 'KeyW') netSend({ t: 'act', a: 'up' });
       else if (code === 'ArrowDown' || code === 'KeyS') netSend({ t: 'act', a: 'down' });
-      else if (['Enter', 'Space', 'KeyJ', 'KeyK'].includes(code))
+      else if (['Enter', 'Space', 'KeyJ', 'KeyK'].includes(code) &&
+               this.state !== 'play')
+        // v5.7: Space/J/K là phím NHẢY/BẮN khi đang chơi — bản cũ vẫn
+        // gửi 'enter' cho chủ phòng, chủ kích hoạt menu CHƠI LẠI giữa
+        // trận: nhân vật giật/tele, nhảy như đơ (video người chơi).
         netSend({ t: 'act', a: this.state === 'intro' ? 'begin' : 'enter' });
       return;
     }
@@ -2009,6 +2029,7 @@ export class GameScene extends Phaser.Scene {
       this.menuSel = (this.menuSel + (m.a === 'up' ? -1 : 1) + items.length) % items.length;
       this.refreshOverlay();
     } else if (m.a === 'enter') {
+      if (this.state === 'play') return;   // v5.7: enter giữa trận = phím nhảy khách
       if (typeof m.sel === 'number') this.menuSel = m.sel;
       if (this.state === 'intro') this.beginPlay(); else this.activateMenu();
     }
@@ -2051,7 +2072,11 @@ export class GameScene extends Phaser.Scene {
         score: this.run.players[i].score, lives: this.run.players[i].lives,
         barrier: this.time.now < pl.barrierUntil, td: pl.tdDir,
         vy: Math.round(pl.body?.velocity.y ?? 0),
-        gr: !!(pl.body?.blocked.down || pl.externalGround) })),
+        // v5.7: touching.down mới là đứng trên bục/đất (blocked chỉ
+        // biên thế giới) — thiếu nó khách không biết host đã đáp bục,
+        // dự đoán rơi xuyên bục rồi giật ngược lên.
+        gr: !!(pl.body?.blocked.down || pl.body?.touching.down ||
+          pl.externalGround) })),
       enemies: this.enemies.filter(e => e.active && near(e.x, e.y)).map(e =>
         [ETYPE_CODE[e.type] ?? 0, r(e.x), r(e.y), e.flipX ? 1 : 0,
          Number(e.frame.name) || 0, r(e.rotation * 50), e.letter || '',
@@ -2107,8 +2132,10 @@ export class GameScene extends Phaser.Scene {
         }
       if (a.s.stage === b.s.stage) {
         const span = Math.max(1, b.at - a.at);
-        // f>1 = ngoại suy (giới hạn +120ms), f<0 không xảy ra
-        const f = Math.min(1 + 120 / span, Math.max(0, (renderAt - a.at) / span));
+        // f>1 = ngoại suy. v5.7 giới hạn +40ms (bản cũ +120ms với span
+        // 20ms là nhân vận tốc lên 7 lần: nhân vật không ai điều khiển
+        // cũng bị ngoại suy trượt đi rồi giật về — "tự di chuyển/tele").
+        const f = Math.min(1 + 40 / span, Math.max(0, (renderAt - a.at) / span));
         const lerp = (u: number, v: number) => u + (v - u) * f;
         s = { ...b.s,
           camX: lerp(a.s.camX, b.s.camX), camY: lerp(a.s.camY, b.s.camY),
@@ -2169,7 +2196,15 @@ export class GameScene extends Phaser.Scene {
         else {
           // v5.6 dự đoán NHẢY tại chỗ: bấm nhảy là nhân vật khách bật lên
           // ngay cùng khung hình, không chờ host xác nhận mới thấy nhảy.
-          if (sp.gr && !this.predJumping) this.predGroundY = sp.y;
+          // v5.7: mặt đáp KHÔNG đóng băng ở mặt đất cũ nữa. Bản cũ nhảy
+          // lên bục ngang: dự đoán đáp xuống đất cũ (thấp hơn bục) rồi
+          // bị gán cứng lên bục = giật/tele, trông như nhảy không lên
+          // được bục rồi rớt xuống (video người chơi). Nay host báo đã
+          // đứng (sp.gr) ở cao độ nào thì mặt đáp theo cao độ đó, và
+          // trong lúc bay chỉ hoà giải Y rất nhẹ khi lệch lớn — dự đoán
+          // là chính tới khi đáp, không đánh nhau với host giữa không.
+          if (sp.gr && (!this.predJumping || this.predVy > 0))
+            this.predGroundY = sp.y;
           if (myInp.jump && !this.predPrevJump && !this.predJumping &&
               (sp.gr || Math.abs(this.predY - this.predGroundY) < 6)) {
             this.predJumping = true;
@@ -2180,23 +2215,55 @@ export class GameScene extends Phaser.Scene {
           if (this.predJumping) {
             this.predVy += 2400 * dt;
             this.predY += this.predVy * dt;
-            if (this.predVy > 0 && this.predY >= this.predGroundY) {
+            // KHÔNG hoà giải Y giữa không: snapshot host luôn trễ hơn
+            // dự đoán, kéo predY về sp.y là đè thấp đỉnh nhảy và giật
+            // giật như tele. Dự đoán là chính tới khi đáp (mặt đáp lấy
+            // từ sp.gr ở trên); lệch quá lớn đã có snap >220px ở dưới.
+            // Đáp: chạm mặt đáp cũ, hoặc host đã đứng trên bục CAO HƠN
+            // mặt đất cũ (sp.y nhỏ hơn hẳn) mà dự đoán đã rơi tới đó.
+            // Không chờ riêng sp.gr: snapshot thưa/mất gói là dự đoán
+            // rơi xuyên bục xuống dưới rồi giật ngược lên (tele).
+            if (this.predVy > 0 && sp.y < this.predGroundY - 24 &&
+                this.predY >= sp.y) {
+              this.predGroundY = sp.y; this.predY = sp.y;
+              this.predJumping = false; this.predVy = 0;
+            } else if (this.predVy > 0 && this.predY >= this.predGroundY &&
+                (sp.gr || sp.y >= this.predGroundY - 20)) {
               this.predY = this.predGroundY; this.predJumping = false;
               this.predVy = 0;
+            } else if (sp.gr && this.predVy > 0 &&
+                Math.abs(this.predY - sp.y) < 10) {
+              this.predY = sp.y; this.predJumping = false; this.predVy = 0;
             }
-          } else this.predY = sp.y;
+            // đang rơi mà host ở trên hẳn: không cho dự đoán rơi quá
+            // host quá 48px (chống xuyên bục khi snapshot tới thưa)
+            if (this.predJumping && this.predVy > 0 && sp.vy >= 0)
+              this.predY = Math.min(this.predY, sp.y + 48);
+          }
           this.predPrevJump = myInp.jump;
         }
         const errX = sp.x - this.predX, errY = sp.y - this.predY;
         if (Math.hypot(errX, errY) > 220) { this.predX = sp.x; this.predY = sp.y;
           this.predJumping = false; }
-        else if (Math.abs(errX) > 8) {
-          // hoà giải rất nhẹ ở ping thấp: dự đoán đã gần đúng, kéo mạnh
-          // chỉ tạo rubber-band cảm nhận là delay.
-          const k = 1 - Math.exp(-dt * 1.8);
-          this.predX += errX * k; }
-        if (this.topDown && Math.abs(errY) > 8)
-          this.predY += errY * (1 - Math.exp(-dt * 1.8));
+        else {
+          // v5.7: đang giữ hướng -> hoà giải nhẹ (tránh rubber-band);
+          // KHÔNG giữ hướng -> kéo mạnh về vị trí host rồi đứng yên hẳn,
+          // không bò dần như tự di chuyển khi máy bỏ không.
+          const kx = 1 - Math.exp(-dt * (dx ? 1.8 : 10));
+          if (Math.abs(errX) > 1) this.predX += errX * kx;
+          else if (!dx) this.predX = sp.x;
+          if (this.topDown) {
+            const ky = 1 - Math.exp(-dt * (dy ? 1.8 : 10));
+            if (Math.abs(errY) > 1) this.predY += errY * ky;
+            else if (!dy) this.predY = sp.y;
+          } else if (!this.predJumping) {
+            // đứng trên mặt đất/bục: bám mặt host xác nhận nhưng qua
+            // hoà giải nhanh thay vì gán cứng (gán cứng = giật/tele).
+            if (Math.abs(errY) > 1)
+              this.predY += errY * (1 - Math.exp(-dt * 14));
+            else this.predY = sp.y;
+          }
+        }
         p.x = this.predX; p.y = this.predY;
       } else {
         if (i === 1) this.predInit = false;
@@ -2426,6 +2493,9 @@ export class GameScene extends Phaser.Scene {
       proneH: this.player.body!.height, standH: 48,
       invulnLeft: Math.max(0, Math.round(this.player.invulnUntil - this.time.now)),
       bossShield: this.boss ? this.boss.shield : null,
+      remoteInp: { ...net.remoteInput },
+      pred: { x: Math.round(this.predX), y: Math.round(this.predY),
+        jumping: this.predJumping, groundY: Math.round(this.predGroundY) },
       players: this.players.map((p, i) => ({ x: Math.round(p.x), y: Math.round(p.y),
         dead: p.dead, weapon: p.weapon, weaponLv: p.weaponLv,
         lives: this.run.players[i].lives, score: this.run.players[i].score })) };
