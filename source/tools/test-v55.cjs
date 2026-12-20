@@ -1,0 +1,293 @@
+// v5.5: WebRTC DataChannel + fallback MQTT; nền handshake online (hai máy rơi vào hai broker khác nhau).
+// Broker giả lập TÁCH RIÊNG theo hostname như broker thật; phía host bị
+// chặn broker EMQX (mô phỏng máy thật chậm/lỗi broker đầu -> bản cũ rơi
+// sang HiveMQ trong khi khách ở EMQX, không bao giờ gặp nhau).
+const { chromium } = require('/opt/muse/assets/spaces/ts-runtime/dist/node_modules/playwright-core');
+const fs = require('fs'); const crypto = require('crypto'); const path = require('path');
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const mqttPacket = require('mqtt-packet');
+const brokers = new Map();   // hostname -> {subs, retained}
+let LAT = 0, JIT = 0;          // trễ một chiều giả lập (ms) + jitter
+const snapStat = { count: 0, bytes: 0, byHost: {} };
+function brokerFor(host) {
+  if (!brokers.has(host)) brokers.set(host, { subs: new Map(), retained: new Map() });
+  return brokers.get(host);
+}
+function makeHandler(blocked) {
+  return ws => {
+    const host = new URL(ws.url()).hostname;
+    if (blocked.includes(host)) { try { ws.close(); } catch {} return; }
+    const B = brokerFor(host);
+    const parser = mqttPacket.parser(); B.subs.set(ws, new Set());
+    ws.onMessage(msg => parser.parse(Buffer.isBuffer(msg) ? msg : Buffer.from(msg)));
+    parser.on('packet', pkt => {
+      if (pkt.cmd === 'connect') ws.send(mqttPacket.generate({ cmd: 'connack', returnCode: 0 }));
+      else if (pkt.cmd === 'subscribe') {
+        const granted = pkt.subscriptions.map(s2 => {
+          B.subs.get(ws).add(s2.topic);
+          const r = B.retained.get(s2.topic);
+          if (r) setTimeout(() => { try { ws.send(mqttPacket.generate(
+            { cmd: 'publish', topic: s2.topic, payload: r, retain: true })); } catch {} }, 10);
+          return s2.qos;
+        });
+        ws.send(mqttPacket.generate({ cmd: 'suback', messageId: pkt.messageId, granted }));
+      } else if (pkt.cmd === 'publish') {
+        if (pkt.retain) {
+          if (pkt.payload.length) B.retained.set(pkt.topic, pkt.payload);
+          else B.retained.delete(pkt.topic);
+        }
+        try { const m = JSON.parse(pkt.payload.toString());
+          if (m.t === 'snap') { snapStat.count++;
+            snapStat.bytes += pkt.payload.length;
+            snapStat.byHost[host] = (snapStat.byHost[host] || 0) + 1; } } catch {}
+        for (const [other, topics] of B.subs)
+          if (topics.has(pkt.topic)) {
+            const deliver = () => { try { other.send(mqttPacket.generate(
+              { cmd: 'publish', topic: pkt.topic, payload: pkt.payload })); }
+              catch {} };
+            const d = LAT + (JIT ? Math.random() * JIT : 0);
+            if (d > 0) setTimeout(deliver, d); else deliver();
+          }
+      } else if (pkt.cmd === 'pingreq') ws.send(mqttPacket.generate({ cmd: 'pingresp' }));
+      else if (pkt.cmd === 'disconnect') B.subs.delete(ws);
+    });
+    ws.onClose(() => B.subs.delete(ws));
+  };
+}
+
+const allPages = [];
+const FAKE_RTC = () => {
+  window.__pcs = [];
+  class FakeDC {
+    constructor(label) { this.label = label; this.readyState = 'connecting'; }
+    send(d) { window.__dcSend(this.label, d); }
+    close() { this.readyState = 'closed'; this.onclose && this.onclose(); }
+  }
+  class FakePC {
+    constructor() { this._chans = {}; this.iceConnectionState = 'new';
+      window.__pcs.push(this); }
+    createDataChannel(label) { const dc = new FakeDC(label);
+      this._chans[label] = dc; return dc; }
+    async createOffer() { return { type: 'offer', sdp: 'fake-offer' }; }
+    async createAnswer() { return { type: 'answer', sdp: 'fake-answer' }; }
+    async setLocalDescription(d) { this.localDescription = d;
+      if (d.type === 'answer') {
+        for (const dc of Object.values(this._chans)) {
+          dc.readyState = 'open'; dc.onopen && dc.onopen(); }
+        window.__dcSend('__open', '');
+      } }
+    async setRemoteDescription(d) { this.remoteDescription = d;
+      if (d.type === 'offer') for (const label of ['fast', 'rel']) {
+        const dc = new FakeDC(label); this._chans[label] = dc;
+        this.ondatachannel && this.ondatachannel({ channel: dc }); } }
+    async addIceCandidate() {}
+    close() { this.iceConnectionState = 'closed'; }
+  }
+  window.__dcRecv = (label, data) => {
+    const pc = window.__pcs[window.__pcs.length - 1]; if (!pc) return;
+    if (label === '__open') { for (const dc of Object.values(pc._chans)) {
+      dc.readyState = 'open'; dc.onopen && dc.onopen(); } return; }
+    const dc = pc._chans[label];
+    if (dc && dc.onmessage) dc.onmessage({ data });
+  };
+  window.RTCPeerConnection = FakePC;
+};
+
+const root = path.join(__dirname, '..', '.test-dist');
+fs.rmSync(root, { recursive: true, force: true });
+fs.cpSync(path.join(__dirname, '..', 'dist'), root, { recursive: true });
+const idx = path.join(root, 'index.html');
+let html = fs.readFileSync(idx, 'utf8').replace('type="module" ', '').replace('crossorigin ', '');
+const mm = html.match(/<script src="[^"]*"><\/script>/);
+html = html.replace(mm[0], '').replace('</body>', mm[0] + '</body>');
+fs.writeFileSync(idx, html);
+const shots = path.join(__dirname, '..', 'shots');
+const R = {}; const errors = [];
+(async () => {
+  const args = ['--disable-sync', '--disable-http2', '--disable-quic',
+    '--allow-file-access-from-files', '--disable-web-security',
+    '--enable-unsafe-swiftshader',
+    '--hatch-sandbox-read=/home/hatch/workspace/game-chien-binh-thep-phaser'];
+  const policyPath = '/var/lib/hatch-browser/rootfs-base/usr/share/hatch/chromium/webgl-allowed-domains.txt';
+  if (fs.existsSync(policyPath)) {
+    args.push('--hatch-webgl-allowed-domains-file=' + policyPath);
+    args.push('--hatch-webgl-allowed-domains-sha256=' +
+      crypto.createHash('sha256').update(fs.readFileSync(policyPath)).digest('hex'));
+  }
+  const browser = await chromium.launch({ headless: true,
+    executablePath: '/opt/hatch/bin/hatch-chromium-sandbox', chromiumSandbox: true, args });
+  const base = 'file://' + idx;
+  async function newPage(vp, saveObj, blocked = [], query = '', fakeRtc = false) {
+    const ctx = await browser.newContext({ viewport: vp, hasTouch: true, isMobile: true });
+    if (saveObj) await ctx.addInitScript(s =>
+      localStorage.setItem('chienBinhThep.v1', JSON.stringify(s)), saveObj);
+    const page = await ctx.newPage();
+    const myIdx = allPages.length; allPages.push(page);
+    if (fakeRtc) {
+      await page.exposeFunction('__dcSend', (label, data) => {
+        const partner = allPages[myIdx ^ 1];
+        if (partner) partner.evaluate(([l, d]) => window.__dcRecv(l, d),
+          [label, data]).catch(() => {});
+      });
+      await ctx.addInitScript(FAKE_RTC);
+    }
+    await page.routeWebSocket(/.*/, makeHandler(blocked));
+    page.on('pageerror', e => errors.push(e.message));
+    page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+    await page.goto(base + query, { waitUntil: 'domcontentloaded', timeout: 60000 });
+    await page.waitForFunction(() => window.__CBT && __CBT.menu().scene.isActive('Menu'),
+      null, { timeout: 60000 });
+    await sleep(500); page._ctx = ctx; return page;
+  }
+  const state = pg => pg.evaluate(() => { const s = __CBT.scene(); return {
+    stage: s.stage, coop: s.run.coop, online: s.run.online ?? null,
+    scenePlayers: s.players.length, state: s.state,
+    lives: s.run.players.map(p => p.lives),
+    p1x: Math.round(s.players[0].x),
+    p2x: s.players[1] ? Math.round(s.players[1].x) : null,
+    p1dead: s.players[0].dead }; });
+
+  // 1) ONLINE lệch broker: host bị chặn EMQX, khách nối đủ -> vẫn vào game
+  const host = await newPage({ width: 1280, height: 720 }, null, ['broker.emqx.io'], '', true);
+  R.version = await host.evaluate(() => __CBT.version);
+  await host.evaluate(() => { __CBT.menu().doHost(); });
+  await sleep(1500);
+  const code = await host.evaluate(() => __CBT.menu().roomCode);
+  R.roomCode = code;
+  R.hostWaiting = await host.evaluate(() => __CBT.menu().netMsg);
+  const guest = await newPage({ width: 1280, height: 720 }, null, [], '', true);
+  await guest.evaluate(c => { const m = __CBT.menu(); m.mode = 'join';
+    m.joinCode = c; m.doJoin(); }, code);
+  await host.waitForFunction(() => __CBT.scene().scene.isActive('Game') &&
+    __CBT.scene().run, null, { timeout: 25000 }).catch(() => {});
+  await guest.waitForFunction(() => __CBT.scene().scene.isActive('Game') &&
+    __CBT.scene().run, null, { timeout: 25000 }).catch(() => {});
+  await sleep(1200);
+  R.online = { host: await state(host), guest: await state(guest) };
+  // v5.5: kênh WebRTC phải mở (loopback hai trang), snapshot rời MQTT
+  await host.waitForFunction(() => __CBT.net.transport === 'p2p', null,
+    { timeout: 20000 }).catch(() => {});
+  await guest.waitForFunction(() => __CBT.net.transport === 'p2p', null,
+    { timeout: 20000 }).catch(() => {});
+  await sleep(1500);
+  snapStat.count = 0; snapStat.byHost = {};
+  await sleep(2000);
+  R.p2p = { host: await host.evaluate(() => ({ tr: __CBT.net.transport,
+      rtt: __CBT.net.rtt })),
+    guest: await guest.evaluate(() => ({ tr: __CBT.net.transport,
+      rtt: __CBT.net.rtt })),
+    snapViaMqttAfterP2p: snapStat.count };
+  // đồng bộ di chuyển: khách giữ phím phải, host thấy 2P đi, khách thấy qua snapshot
+  await host.evaluate(() => { const s = __CBT.scene(); if (s.state === 'intro') s.beginPlay(); });
+  await sleep(600);
+  const p2Before = (await state(host)).p2x;
+  LAT = 90; JIT = 70;   // ~180-320ms RTT + jitter như 4G/broker xa
+  snapStat.count = 0; snapStat.bytes = 0; snapStat.byHost = {};
+  const t0 = Date.now();
+  await guest.keyboard.down('ArrowRight');
+  const samples = [];
+  for (let i = 0; i < 40; i++) { samples.push((await state(guest)).p2x);
+    await sleep(75); }
+  await guest.keyboard.up('ArrowRight');
+  const secs = (Date.now() - t0) / 1000;
+  let back = 0, stalls = 0;
+  for (let i = 1; i < samples.length; i++) {
+    if (samples[i] < samples[i - 1] - 4) back++;
+    if (samples[i] === samples[i - 1]) stalls++;
+  }
+  R.latency = { samples, backJumps: back, stalls,
+    snapPerSec: +(snapStat.count / secs).toFixed(1),
+    snapAvgBytes: snapStat.count ? Math.round(snapStat.bytes / snapStat.count) : 0,
+    snapByBroker: snapStat.byHost,
+    guestRtt: await guest.evaluate(() => __CBT.net ? __CBT.net.rtt : null) };
+  LAT = 0; JIT = 0;
+  await sleep(800);
+  R.moveSync = { hostP2Before: p2Before, host: await state(host), guest: await state(guest) };
+  await host.screenshot({ path: path.join(shots, 'v55-online-host.png') });
+  await guest.screenshot({ path: path.join(shots, 'v55-online-guest.png') });
+  await host._ctx.close(); await guest._ctx.close();
+
+  // 1b) FALLBACK: ép tắt WebRTC (?rtc=off) -> vẫn vào phòng qua MQTT
+  const h2 = await newPage({ width: 1280, height: 720 }, null, [], '?rtc=off');
+  await h2.evaluate(() => { __CBT.menu().doHost(); });
+  await sleep(1200);
+  const code2 = await h2.evaluate(() => __CBT.menu().roomCode);
+  const g2 = await newPage({ width: 1280, height: 720 }, null, [], '?rtc=off');
+  await g2.evaluate(c => { const m = __CBT.menu(); m.mode = 'join';
+    m.joinCode = c; m.doJoin(); }, code2);
+  await h2.waitForFunction(() => __CBT.scene().scene.isActive('Game') &&
+    __CBT.scene().run, null, { timeout: 25000 }).catch(() => {});
+  await g2.waitForFunction(() => __CBT.scene().scene.isActive('Game') &&
+    __CBT.scene().run, null, { timeout: 25000 }).catch(() => {});
+  await sleep(1000);
+  R.fallback = { host: await state(h2), guest: await state(g2),
+    tr: await g2.evaluate(() => __CBT.net.transport) };
+  await h2._ctx.close(); await g2._ctx.close();
+
+  // 2) HỒI QUY solo: menu, CHƠI MỚI 1 người, chết/hồi sinh, pause, controls
+  const p1 = await newPage({ width: 844, height: 390 });
+  R.menu = await p1.evaluate(() => __CBT.menu().items().map(i => i.label));
+  const box = await p1.evaluate(() => {
+    const c = document.querySelector('canvas').getBoundingClientRect();
+    return { x: c.left + c.width / 2, y: c.top + c.height * 216 / 540 }; });
+  await p1.touchscreen.tap(box.x, box.y);
+  await p1.waitForFunction(() => __CBT.scene().scene.isActive('Game'), null, { timeout: 15000 });
+  await sleep(700);
+  R.solo = await state(p1);
+  await p1.evaluate(() => { const s = __CBT.scene(); s.beginPlay(); });
+  await sleep(400);
+  R.controls = await p1.evaluate(() => ({
+    dpad: !!document.getElementById('dpad'),
+    shoot: document.getElementById('btnShoot').textContent,
+    jump: document.getElementById('btnJump').textContent,
+    pauseVisible: getComputedStyle(document.getElementById('btnPause')).display !== 'none' }));
+  await p1.keyboard.press('KeyP'); await sleep(500);
+  R.pauseState = await p1.evaluate(() => __CBT.scene().state);
+  await p1.keyboard.press('KeyP'); await sleep(500);
+  R.resumeState = await p1.evaluate(() => __CBT.scene().state);
+  const livesBefore = R.solo.lives[0];
+  await p1.evaluate(() => { const s = __CBT.scene();
+    s.player.invulnUntil = 0; s.player.barrierUntil = 0;
+    s.hurtPlayer(s.player, s.player.x + 40); });
+  await sleep(2800);
+  R.respawn = await state(p1);
+  R.respawn.livesBefore = livesBefore;
+  await p1._ctx.close();
+
+  // 3) HỒI QUY màn 2: nút BOM×số bom
+  const seed = { unlocked: 2, high: 0, difficulty: 1, v3: true,
+    settings: { sound: true, music: false, touchSize: 2, quality: 0, showFps: false } };
+  const p2 = await newPage({ width: 844, height: 390 }, seed);
+  await p2.keyboard.press('ArrowDown'); await sleep(200);
+  await p2.keyboard.press('Enter');
+  await p2.waitForFunction(() => __CBT.scene().scene.isActive('Game'), null, { timeout: 15000 });
+  await sleep(900);
+  R.stage2 = await state(p2);
+  R.stage2.bombBtn = await p2.evaluate(() =>
+    document.getElementById('btnJump').textContent);
+  await p2._ctx.close();
+
+  R.errors = errors;
+  const ok = R.version.includes('v5.5')
+    && R.online.host.coop === true && R.online.host.scenePlayers === 2
+    && R.online.guest.coop === true && R.online.guest.scenePlayers === 2
+    && Math.max(...R.latency.samples) > R.moveSync.hostP2Before + 40
+    && Math.abs(R.moveSync.guest.p2x - R.moveSync.host.p2x) < 160
+    && R.latency.backJumps <= 2 && R.latency.stalls <= 8
+    && R.p2p.host.tr === 'p2p' && R.p2p.guest.tr === 'p2p'
+    && R.p2p.snapViaMqttAfterP2p === 0
+    && R.latency.snapAvgBytes === 0
+    && R.fallback.host.coop === true && R.fallback.guest.coop === true
+    && R.fallback.tr === 'mqtt'
+    && R.menu[0] === '▶ CHƠI MỚI · 1 NGƯỜI'
+    && R.solo.coop === false && R.solo.scenePlayers === 1
+    && R.controls.dpad && R.controls.shoot === 'A' && R.controls.jump === 'B'
+    && R.pauseState === 'pause' && R.resumeState === 'play'
+    && R.respawn.p1dead === false && R.respawn.lives[0] === R.respawn.livesBefore - 1
+    && R.stage2.stage === 1 && /BOM×/.test(R.stage2.bombBtn)
+    && errors.length === 0;
+  console.log(JSON.stringify(R, null, 1));
+  console.log(ok ? 'PASS v5.5' : 'FAIL v5.5');
+  await browser.close();
+  process.exit(ok ? 0 : 1);
+})().catch(e => { console.error(e); console.log(JSON.stringify(R, null, 1)); process.exit(1); });

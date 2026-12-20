@@ -29,8 +29,11 @@ export const net = {
   onClose: null as null | (() => void),
   client: null as MqttClient | null,
   broker: '',
-  rtt: 0,          // ms, đo ping/pong qua broker đang dùng cho gameplay
+  rtt: 0,          // ms, ping đo trên đường gameplay hiện tại
   snapBytes: 0,    // kích thước snapshot gần nhất (đo hiệu năng)
+  // v5.5: gameplay ưu tiên WebRTC DataChannel trực tiếp (P2P/TURN),
+  // MQTT chỉ còn bắt tay + dự phòng khi ICE không qua được.
+  transport: 'mqtt' as 'mqtt' | 'p2p',
 };
 
 const CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -80,7 +83,8 @@ function chooseBest() {
   if (!cur || score(best.url) < score(cur.url) * .7 || !peerBrokers.has(bestBroker))
     bestBroker = best.url;
   net.broker = bestBroker;
-  net.rtt = Math.round(rttByBroker.get(bestBroker) ?? 0);
+  if (net.transport !== 'p2p')
+    net.rtt = Math.round(rttByBroker.get(bestBroker) ?? 0);
 }
 let seq = 0;
 let seen = new Set<string>();          // lọc tin trùng do gửi qua nhiều broker
@@ -90,7 +94,7 @@ let guestInGame = false;
 let startDelivered = false;            // khách: chỉ giao lệnh start một lần
 let verWarned = false;
 
-const HANDSHAKE = new Set(['presence', 'hello', 'ack', 'start', 'ingame', 'ping']);
+const HANDSHAKE = new Set(['presence', 'hello', 'ack', 'start', 'ingame', 'ping', 'rtc']);
 // pong KHÔNG thuộc HANDSHAKE: chỉ trả về đúng broker ping đã tới để đo RTT
 
 const INP_BITS = ['left','right','up','down','shoot','jump','aimLock','proneDown'] as const;
@@ -102,6 +106,15 @@ function publish(ch: string, m: any, retain = false, onlyUrl = '') {
   }
   const body = JSON.stringify({ ...m, _sid: sid, _seq: ++seq, ver: VERSION });
   if (m.t === 'snap') net.snapBytes = body.length;
+  // v5.5: snapshot/phím/act/ping đi WebRTC khi kênh đã mở (trễ vài chục ms
+  // thay vì vòng qua broker công cộng 200-400ms). Bắt tay vẫn qua MQTT.
+  if (!retain && !onlyUrl && (m.t === 'snap' || m.t === 'input' ||
+      m.t === 'act' || m.t === 'ping')) {
+    const dc = m.t === 'act' ? dcRel : dcFast;
+    if (dc && dc.readyState === 'open') {
+      try { dc.send(body); return; } catch { /* rơi xuống MQTT */ }
+    }
+  }
   const all = retain || HANDSHAKE.has(m.t);
   let targets: Conn[];
   if (onlyUrl) targets = conns.filter(x => x.c.connected && x.url === onlyUrl);
@@ -189,6 +202,129 @@ function handlePingPong(url: string, m: any, myCh: string): boolean {
 }
 const sendPing = (ch: string) => publish(ch, { t: 'ping', ts: Date.now() });
 
+
+// ================= v5.5 WebRTC DataChannel (gameplay trực tiếp) ============
+// Broker MQTT công cộng RTT 200-400ms: nội suy/dự đoán không cứu nổi game
+// bắn súng (video người chơi: di chuyển/bắn đều delay dù FPS 60, chất lượng
+// Thấp). Nay: vào phòng vẫn bằng MQTT như cũ (game bắt đầu ngay, không chờ),
+// đồng thời host mở WebRTC offer qua chính kênh MQTT đó; kênh dữ liệu mở
+// được thì snapshot/phím chuyển sang P2P (hoặc TURN relay khi 4G CGNAT),
+// ICE thất bại sau 8 giây thì cứ chơi tiếp qua MQTT như v5.4.
+let pc: RTCPeerConnection | null = null;
+let dcFast: RTCDataChannel | null = null;  // unordered, no-retransmit: snap/phím
+let dcRel: RTCDataChannel | null = null;   // reliable: act (pause/enter)
+let peerDeliver: ((m: any) => void) | null = null;
+let iceQueue: RTCIceCandidateInit[] = [];
+let rtcRetries = 0;
+const rtcOff = () => new URLSearchParams(location.search).get('rtc') === 'off';
+const myChan = () => net.role === 'host' ? 'host' : 'guest';
+const ICE_SERVERS: RTCIceServer[] = [
+  { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302',
+           'stun:stun.cloudflare.com:3478'] },
+  // Open Relay (Metered) miễn phí: nhiều cổng kể cả 443/tcp cho 4G CGNAT
+  { urls: ['turn:openrelay.metered.ca:80',
+           'turn:openrelay.metered.ca:443',
+           'turn:openrelay.metered.ca:443?transport=tcp',
+           'turns:openrelay.metered.ca:443?transport=tcp'],
+    username: 'openrelayproject', credential: 'openrelayproject' },
+];
+function wireDc(dc: RTCDataChannel) {
+  if (dc.label === 'fast') dcFast = dc; else dcRel = dc;
+  dc.onopen = () => {
+    if (dc.label === 'fast') {
+      net.transport = 'p2p';
+      net.onStatus?.('Đã nối trực tiếp P2P — độ trễ thấp');
+    }
+  };
+  dc.onclose = () => { if (dc.label === 'fast') net.transport = 'mqtt'; };
+  dc.onmessage = ev => {
+    let m: any; try { m = JSON.parse(ev.data); } catch { return; }
+    if (!m || m._sid === sid) return;
+    if (m.t === 'ping') {   // pong trả ngay trên kênh P2P để đo ping thật
+      try { dc.send(JSON.stringify({ t: 'pong', ts: m.ts, _sid: sid })); }
+      catch { /* bỏ qua */ }
+      return;
+    }
+    if (m.t === 'pong' && typeof m.ts === 'number') {
+      const sample = Math.max(1, Date.now() - m.ts);
+      net.rtt = Math.round(net.transport === 'p2p' && net.rtt
+        ? net.rtt * .6 + sample * .4 : sample);
+      return;
+    }
+    peerDeliver?.(m);
+  };
+}
+function setupPc(): RTCPeerConnection | null {
+  if (pc || rtcOff() || typeof RTCPeerConnection === 'undefined') return pc;
+  try { pc = new RTCPeerConnection({ iceServers: ICE_SERVERS }); }
+  catch { return null; }
+  pc.onicecandidate = e => {
+    if (e.candidate)
+      publish(myChan(), { t: 'rtc', kind: 'ice', cand: e.candidate.toJSON() });
+  };
+  pc.ondatachannel = e => wireDc(e.channel);
+  pc.oniceconnectionstatechange = () => {
+    if (!pc) return;
+    if (pc.iceConnectionState === 'failed' ||
+        pc.iceConnectionState === 'closed') {
+      net.transport = 'mqtt';   // dự phòng MQTT, game không gián đoạn
+      if (net.role === 'host' && rtcRetries < 2) {
+        rtcRetries++;
+        later(1500, () => { closePc(); startRtcHost(); });
+      }
+    }
+  };
+  return pc;
+}
+function closePc() {
+  try { dcFast?.close(); } catch { /* bỏ qua */ }
+  try { dcRel?.close(); } catch { /* bỏ qua */ }
+  try { pc?.close(); } catch { /* bỏ qua */ }
+  pc = null; dcFast = null; dcRel = null; iceQueue = [];
+  net.transport = 'mqtt';
+}
+async function startRtcHost() {
+  const p = setupPc(); if (!p || net.role !== 'host') return;
+  if (!dcFast) {
+    wireDc(p.createDataChannel('fast', { ordered: false, maxRetransmits: 0 }));
+    wireDc(p.createDataChannel('rel', { ordered: true }));
+  }
+  try {
+    const offer = await p.createOffer();
+    await p.setLocalDescription(offer);
+    publish('host', { t: 'rtc', kind: 'offer', sdp: p.localDescription });
+  } catch { /* ICE lỗi: ở lại MQTT */ return; }
+  // 8 giây không mở được kênh -> coi như ICE thất bại, chơi tiếp qua MQTT
+  // (thử lại tối đa 2 lần ở nền, mở được lúc nào nâng cấp lúc đó)
+  later(8000, () => {
+    if (net.transport !== 'p2p' && net.role === 'host' && rtcRetries < 2) {
+      rtcRetries++; closePc(); startRtcHost();
+    }
+  });
+}
+async function handleRtc(m: any) {
+  if (rtcOff()) return;
+  try {
+    if (m.kind === 'offer' && net.role === 'guest') {
+      const p = setupPc(); if (!p) return;
+      await p.setRemoteDescription(m.sdp);
+      for (const c of iceQueue) await p.addIceCandidate(c).catch(() => {});
+      iceQueue = [];
+      const ans = await p.createAnswer();
+      await p.setLocalDescription(ans);
+      publish('guest', { t: 'rtc', kind: 'answer', sdp: p.localDescription });
+    } else if (m.kind === 'answer' && net.role === 'host' && pc) {
+      await pc.setRemoteDescription(m.sdp);
+      for (const c of iceQueue) await pc.addIceCandidate(c).catch(() => {});
+      iceQueue = [];
+    } else if (m.kind === 'ice' && m.cand) {
+      if (pc && pc.remoteDescription)
+        await pc.addIceCandidate(m.cand).catch(() => {});
+      else iceQueue.push(m.cand);
+    }
+  } catch { /* signaling lỗi: MQTT vẫn chạy */ }
+}
+
 export function hostRoom(code: string, onReady: () => void,
                          onGuest: () => void, onErr: (s: string) => void,
                          _onCode?: (c: string) => void) {
@@ -210,11 +346,8 @@ export function hostRoom(code: string, onReady: () => void,
   (c, url) => {
     c.subscribe(topic(code, 'guest'), { qos: 0 });
     presence();
-    c.on('message', (_t, payload) => {
-      const m = accept(url, payload, s => net.onStatus?.(s));
-      if (!m) return;
+    peerDeliver = (m: any) => {
       lastGuestAt = Date.now();
-      if (handlePingPong(url, m, 'host')) return;
       if (m.t === 'input') {
         if (typeof m.inp === 'number') {
           const inp: any = {};
@@ -226,10 +359,19 @@ export function hostRoom(code: string, onReady: () => void,
       if (m.t === 'ingame' || m.t === 'act') guestInGame = true;
       if (m.t === 'hello') {
         publish('host', { t: 'ack' });          // xác nhận ngay, mọi broker
-        if (!guestSeen) { guestSeen = true; net.connected = true; onGuest(); }
+        if (!guestSeen) { guestSeen = true; net.connected = true; onGuest();
+          startRtcHost(); }                     // v5.5: mở P2P song song
         else return;                            // hello lặp: không giao lại
       }
       net.onMessage?.(m);
+    };
+    c.on('message', (_t, payload) => {
+      const m = accept(url, payload, s => net.onStatus?.(s));
+      if (!m) return;
+      lastGuestAt = Date.now();
+      if (m.t === 'rtc') { handleRtc(m); return; }
+      if (handlePingPong(url, m, 'host')) return;
+      peerDeliver?.(m);
     });
     c.on('offline', () => net.onStatus?.('Mất mạng tạm thời, đang nối lại máy chủ phòng…'));
   });
@@ -270,11 +412,8 @@ export function joinRoom(code: string, onJoined: () => void,
   (c, url) => {
     c.subscribe([topic(code, 'host'), topic(code, 'ctl')], { qos: 0 });
     if (!started) hello();
-    c.on('message', (_t, payload) => {
-      const m = accept(url, payload, s => onStep?.(s));
-      if (!m) return;
+    peerDeliver = (m: any) => {
       lastHostAt = Date.now();
-      if (handlePingPong(url, m, 'guest')) return;
       if (m.t === 'presence') { markJoined(); return; }
       if (m.t === 'ack') { markJoined(); return; }
       if (m.t === 'start') {
@@ -287,6 +426,14 @@ export function joinRoom(code: string, onJoined: () => void,
         startDelivered = true;
       }
       net.onMessage?.(m);
+    };
+    c.on('message', (_t, payload) => {
+      const m = accept(url, payload, s => onStep?.(s));
+      if (!m) return;
+      lastHostAt = Date.now();
+      if (m.t === 'rtc') { handleRtc(m); return; }
+      if (handlePingPong(url, m, 'guest')) return;
+      peerDeliver?.(m);
     });
   }, onStep);
 }
@@ -306,6 +453,7 @@ export function netSend(m: any) {
 }
 export function closeNet() {
   clearTimers();
+  closePc(); peerDeliver = null; rtcRetries = 0;
   for (const x of conns) {
     if (net.role === 'host' && x.c.connected) {
       try { x.c.publish(topic(net.code, 'ctl'), '', { qos: 0, retain: true }); }

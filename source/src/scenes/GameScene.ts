@@ -91,6 +91,10 @@ export class GameScene extends Phaser.Scene {
   private lastGuestT = 0; private netIdSeq = 0; private snapCount = 0;
   private lastStaticSig = ''; private guestStatic: any = null;
   private guestHudAt = 0;
+  // v5.5 dự đoán đạn khách: bấm bắn là thấy đạn + chớp đầu nòng ngay
+  private predBullets: { img: Phaser.GameObjects.Image; vx: number;
+    vy: number; until: number }[] = [];
+  private predShootAt = 0; private predMuzzleUntil = 0;
   private lastInputJson = ''; private hudSig = ''; private hudAt = 0;
   private aliveCache: Player[] = []; private aliveCacheAt = -1;
   private enemyCtx: EnemyCtx | null = null;
@@ -118,6 +122,7 @@ export class GameScene extends Phaser.Scene {
     this.hudSig = ''; this.aliveCacheAt = -1; this.frameNo = 0; this.playAt = 0;
     this.deadAt = [0, 0]; this.respawnBusy = [false, false]; this.lastMenuActAt = 0; this.ghostBoss = null; this.ghostCore = null;
     this.ghostE = []; this.ghostB = []; this.ghostEB = []; this.ghostPk = []; this.pendingDrops = [];
+    this.predBullets = []; this.predShootAt = 0; this.predMuzzleUntil = 0;
     this.built = buildStage(this.stage);
     this.topDown = this.built.mode === 'top';
     const theme = this.built.theme;
@@ -2091,7 +2096,10 @@ export class GameScene extends Phaser.Scene {
         else this.predY = sp.y;   // trục Y (nhảy/trọng lực) theo host
         const errX = sp.x - this.predX, errY = sp.y - this.predY;
         if (Math.hypot(errX, errY) > 200) { this.predX = sp.x; this.predY = sp.y; }
-        else { const k = 1 - Math.exp(-dt * 7);
+        else if (Math.hypot(errX, errY) > 14) {
+          // v5.5: hoà giải nhẹ (k cũ kéo ngược dự đoán, nhân vật khách ì
+          // như không đi dù cần đã kéo hết — video người chơi)
+          const k = 1 - Math.exp(-dt * 2.6);
           this.predX += errX * k; if (this.topDown) this.predY += errY * k; }
         p.x = this.predX; p.y = this.predY;
       } else {
@@ -2115,6 +2123,44 @@ export class GameScene extends Phaser.Scene {
       }
       p.muzzle.setVisible(false);
     });
+    // v5.5: đạn dự đoán của khách (chỉ hình ảnh, sát thương host tính)
+    {
+      const gp = this.players[1];
+      const dtMs = Math.min(50, Math.max(0, time - (this.lastGuestT || time)));
+      for (const b of this.predBullets) {
+        b.img.x += b.vx * dtMs / 1000; b.img.y += b.vy * dtMs / 1000;
+        b.img.setVisible(time < b.until);
+      }
+      if (gp && !gp.dead && s.state === 'play' && myInp.shoot &&
+          time >= this.predShootAt) {
+        this.predShootAt = time + 130;
+        let ang: number;
+        if (this.topDown) {
+          const dx = (myInp.right ? 1 : 0) - (myInp.left ? 1 : 0);
+          const dy = (myInp.down ? 1 : 0) - (myInp.up ? 1 : 0);
+          ang = (dx || dy) ? Math.atan2(dy, dx)
+            : Math.atan2(gp.tdDir?.y ?? -1, gp.tdDir?.x ?? 0);
+        } else {
+          const dx = (myInp.right ? 1 : 0) - (myInp.left ? 1 : 0) || gp.face;
+          const dy = (myInp.up ? -1 : 0) + (myInp.down && !gp.prone ? 1 : 0);
+          ang = Math.atan2(dy, dx);
+        }
+        const mx = gp.x + Math.cos(ang) * 34;
+        const my = gp.y - (this.topDown ? 10 : gp.prone ? 16 : 50) +
+          Math.sin(ang) * 10;
+        let slot = this.predBullets.find(b => time >= b.until);
+        if (!slot) {
+          slot = { img: this.add.image(0, 0, 'bullet').setDepth(24),
+            vx: 0, vy: 0, until: 0 };
+          this.predBullets.push(slot);
+        }
+        slot.img.setPosition(mx, my).setRotation(ang).setVisible(true);
+        slot.vx = Math.cos(ang) * 920; slot.vy = Math.sin(ang) * 920;
+        slot.until = time + 380;
+        gp.muzzle.setPosition(mx, my).setRotation(ang).setVisible(true);
+        this.predMuzzleUntil = time + 60;
+      } else if (gp && time < this.predMuzzleUntil) gp.muzzle.setVisible(true);
+    }
     // địch / đạn / vật phẩm: bể hình ảnh ma theo ảnh chụp host
     const tdTex: Record<string, string> = { runner: 'td_runner',
       shooter: 'td_shooter', sniper: 'td_shooter', turret: 'td_turret',

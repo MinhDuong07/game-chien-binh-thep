@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { W, STAGES } from '../config/game';
 import { save } from '../config/save';
 import { qual } from '../config/quality';
+import { net } from '../config/net';
 
 export interface HudPlayer { score: number; lives: number; hp: number;
   weapon: string; weaponLv: number; rapid: boolean }
@@ -85,7 +86,9 @@ export class UIScene extends Phaser.Scene {
     this.setCached('hyper', this.hyperT, d.hyper > 0 ? '💣×' + d.hyper : '');
     this.setCached('msg', this.msgT, d.msg);
     this.setCached('fps', this.fpsT,
-      save.settings.showFps ? qual.fps + ' FPS' + (qual.low ? ' · THẤP' : '') : '');
+      save.settings.showFps ? qual.fps + ' FPS' + (qual.low ? ' · THẤP' : '') +
+        (net.role ? ' · ' + (net.rtt ? net.rtt + 'ms' : '…ms') + ' · ' +
+          (net.transport === 'p2p' ? 'P2P' : 'MQTT') : '') : '');
     const frac = d.bossMax > 0 && d.bossHp > 0
       ? Math.max(0, d.bossHp / d.bossMax) : -1;
     if (frac >= 0) {
