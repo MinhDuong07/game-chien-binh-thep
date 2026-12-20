@@ -29,6 +29,8 @@ export const net = {
   onClose: null as null | (() => void),
   client: null as MqttClient | null,
   broker: '',
+  rtt: 0,          // ms, đo ping/pong qua broker đang dùng cho gameplay
+  snapBytes: 0,    // kích thước snapshot gần nhất (đo hiệu năng)
 };
 
 const CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -60,6 +62,26 @@ function clearTimers() { timers.forEach(t => { clearTimeout(t); clearInterval(t)
 interface Conn { url: string; c: MqttClient; wired?: boolean }
 let conns: Conn[] = [];
 let peerBrokers = new Set<string>();   // broker đã nhận được tin của đồng đội
+// v5.4: gameplay (snapshot/phím) chỉ đi qua MỘT broker nhanh nhất đo bằng
+// ping/pong. Bản cũ gửi trùng qua mọi broker đã thấy đồng đội (tới 4 bản
+// sao) -> tốn băng thông/CPU điện thoại, broker quá tải, giật/rubber-band
+// dù FPS vẫn 60. Bắt tay vẫn gửi mọi broker để không tái phát lỗi v5.3.
+let bestBroker = '';
+const rttByBroker = new Map<string, number>();
+function chooseBest() {
+  const cands = conns.filter(x => x.c.connected &&
+    (!peerBrokers.size || peerBrokers.has(x.url)));
+  if (!cands.length) return;
+  const score = (u: string) => rttByBroker.get(u) ?? 9999;
+  let best = cands[0];
+  for (const x of cands) if (score(x.url) < score(best.url)) best = x;
+  const cur = conns.find(x => x.url === bestBroker && x.c.connected);
+  // hysteresis: chỉ đổi khi nhanh hơn rõ rệt (>30%) hoặc broker cũ mất nối
+  if (!cur || score(best.url) < score(cur.url) * .7 || !peerBrokers.has(bestBroker))
+    bestBroker = best.url;
+  net.broker = bestBroker;
+  net.rtt = Math.round(rttByBroker.get(bestBroker) ?? 0);
+}
 let seq = 0;
 let seen = new Set<string>();          // lọc tin trùng do gửi qua nhiều broker
 let lastStart: object | null = null;   // host: gửi lại start tới khi khách vào game
@@ -69,13 +91,26 @@ let startDelivered = false;            // khách: chỉ giao lệnh start một 
 let verWarned = false;
 
 const HANDSHAKE = new Set(['presence', 'hello', 'ack', 'start', 'ingame', 'ping']);
+// pong KHÔNG thuộc HANDSHAKE: chỉ trả về đúng broker ping đã tới để đo RTT
 
-function publish(ch: string, m: any, retain = false) {
+const INP_BITS = ['left','right','up','down','shoot','jump','aimLock','proneDown'] as const;
+function publish(ch: string, m: any, retain = false, onlyUrl = '') {
+  if (m.t === 'input' && m.inp && typeof m.inp === 'object') {
+    let bits = 0;
+    INP_BITS.forEach((k, i) => { if (m.inp[k]) bits |= 1 << i; });
+    m = { t: 'input', inp: bits };
+  }
   const body = JSON.stringify({ ...m, _sid: sid, _seq: ++seq, ver: VERSION });
+  if (m.t === 'snap') net.snapBytes = body.length;
   const all = retain || HANDSHAKE.has(m.t);
-  let targets = conns.filter(x => x.c.connected &&
-    (all || !peerBrokers.size || peerBrokers.has(x.url)));
-  if (!targets.length) targets = conns.filter(x => x.c.connected);
+  let targets: Conn[];
+  if (onlyUrl) targets = conns.filter(x => x.c.connected && x.url === onlyUrl);
+  else if (all) targets = conns.filter(x => x.c.connected);
+  else {
+    chooseBest();
+    targets = conns.filter(x => x.c.connected && x.url === bestBroker);
+    if (!targets.length) targets = conns.filter(x => x.c.connected).slice(0, 1);
+  }
   for (const x of targets) {
     try { x.c.publish(topic(net.code, ch), body, { qos: 0, retain }); }
     catch { /* bỏ qua */ }
@@ -119,6 +154,7 @@ function accept(url: string, payload: Buffer, warn: (s: string) => void): any {
   let m: any; try { m = JSON.parse(payload.toString()); } catch { return null; }
   if (!m || m._sid === sid) return null;
   peerBrokers.add(url);
+  if (!bestBroker) { bestBroker = url; net.broker = url; }
   if (m._seq != null) {
     const key = m._sid + ':' + m._seq;
     if (seen.has(key)) return null;
@@ -135,6 +171,24 @@ function accept(url: string, payload: Buffer, warn: (s: string) => void): any {
   return m;
 }
 
+/** ping/pong đo RTT từng broker: ping gửi mọi broker, pong trả về đúng
+ *  broker ping tới -> RTT của broker đó. Chạy cả host lẫn khách. */
+function handlePingPong(url: string, m: any, myCh: string): boolean {
+  if (m.t === 'ping') {
+    publish(myCh, { t: 'pong', ts: m.ts }, false, url);
+    return true;
+  }
+  if (m.t === 'pong' && typeof m.ts === 'number') {
+    const sample = Math.max(1, Date.now() - m.ts);
+    const prev = rttByBroker.get(url);
+    rttByBroker.set(url, prev == null ? sample : prev * .6 + sample * .4);
+    chooseBest();
+    return true;
+  }
+  return false;
+}
+const sendPing = (ch: string) => publish(ch, { t: 'ping', ts: Date.now() });
+
 export function hostRoom(code: string, onReady: () => void,
                          onGuest: () => void, onErr: (s: string) => void,
                          _onCode?: (c: string) => void) {
@@ -145,6 +199,7 @@ export function hostRoom(code: string, onReady: () => void,
   connectAll(() => {
     presence();
     every(3000, presence);
+    every(2500, () => sendPing('host'));
     onReady();
     every(2000, () => {
       if (guestSeen && !closedFired && Date.now() - lastGuestAt > 12000) {
@@ -159,8 +214,15 @@ export function hostRoom(code: string, onReady: () => void,
       const m = accept(url, payload, s => net.onStatus?.(s));
       if (!m) return;
       lastGuestAt = Date.now();
-      if (m.t === 'input') { net.remoteInput = m.inp; guestInGame = true; return; }
-      if (m.t === 'ping') return;
+      if (handlePingPong(url, m, 'host')) return;
+      if (m.t === 'input') {
+        if (typeof m.inp === 'number') {
+          const inp: any = {};
+          INP_BITS.forEach((k, i) => inp[k] = !!(m.inp & (1 << i)));
+          net.remoteInput = inp;
+        } else net.remoteInput = m.inp;
+        guestInGame = true; return;
+      }
       if (m.t === 'ingame' || m.t === 'act') guestInGame = true;
       if (m.t === 'hello') {
         publish('host', { t: 'ack' });          // xác nhận ngay, mọi broker
@@ -192,7 +254,7 @@ export function joinRoom(code: string, onJoined: () => void,
     onStep?.('Đã nối máy chủ, đang chờ chủ phòng xác nhận…');
     hello();
     every(1200, hello);               // gửi lại tới khi nhận start
-    every(3000, () => publish('guest', { t: 'ping' }));
+    every(2500, () => sendPing('guest'));
     // phòng không tồn tại: không thấy presence/ack/start trong 20 giây.
     // Vẫn tiếp tục gửi hello sau đó: chủ phòng vào muộn vẫn bắt được.
     later(20000, () => fail('Chưa thấy phòng ' + code + ' — kiểm tra: mã đúng chưa, ' +
@@ -212,6 +274,7 @@ export function joinRoom(code: string, onJoined: () => void,
       const m = accept(url, payload, s => onStep?.(s));
       if (!m) return;
       lastHostAt = Date.now();
+      if (handlePingPong(url, m, 'guest')) return;
       if (m.t === 'presence') { markJoined(); return; }
       if (m.t === 'ack') { markJoined(); return; }
       if (m.t === 'start') {
@@ -251,6 +314,7 @@ export function closeNet() {
     try { x.c.end(true); } catch { /* bỏ qua */ }
   }
   conns = []; peerBrokers = new Set(); seen = new Set();
+  bestBroker = ''; rttByBroker.clear(); net.rtt = 0;
   lastStart = null; guestInGame = false; startDelivered = false; verWarned = false;
   net.client = null; net.connected = false; net.role = null; net.broker = '';
 }

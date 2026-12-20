@@ -12,7 +12,7 @@ export function resetTouch() {
   const dpad = document.getElementById('dpad');
   if (dpad) { dpad.dataset.dir = '';
     const knob = dpad.querySelector('.knob') as HTMLElement | null;
-    if (knob) { knob.style.left = '50%'; knob.style.top = '50%'; } }
+    if (knob) knob.style.transform = 'translate(-50%,-50%)'; }
 }
 
 /** Bố cục nút theo visualViewport thật (iOS Safari thanh địa chỉ co/giãn,
@@ -65,18 +65,20 @@ export function bindTouch(onFirstTouch: () => void) {
   window.visualViewport?.addEventListener('resize', relayout);
   window.visualViewport?.addEventListener('scroll', relayout);
   const dpad = document.getElementById('dpad')!;
+  const knobEl = dpad.querySelector('.knob') as HTMLElement | null;
   let dpadId: number | null = null;
+  let dpadRect: DOMRect | null = null;   // cache: getBoundingClientRect mỗi
+  // pointermove ép layout lại trên điện thoại -> giật khi giữ cần
   const move = (e: PointerEvent) => {
-    const r = dpad.getBoundingClientRect();
+    const r = dpadRect ?? (dpadRect = dpad.getBoundingClientRect());
     let dx = (e.clientX - (r.left + r.width / 2)) / (r.width / 2);
     let dy = (e.clientY - (r.top + r.height / 2)) / (r.height / 2);
     const m = Math.hypot(dx, dy);
     if (m > 1) { dx /= m; dy /= m; }
     touch.rawX = dx; touch.rawY = dy;
-    // núm trượt theo ngón quanh tâm 360° như cần analog ảnh tham chiếu
-    const knob = dpad.querySelector('.knob') as HTMLElement | null;
-    if (knob) { knob.style.left = (50 + dx * 30) + '%';
-      knob.style.top = (50 + dy * 30) + '%'; }
+    // núm theo ngón qua transform (compositor, không repaint bóng đổ)
+    if (knobEl) knobEl.style.transform =
+      `translate(calc(-50% + ${dx * 38}px), calc(-50% + ${dy * 38}px))`;
     if (m < .18) { touch.x = 0; touch.y = 0; dpad.dataset.dir = ''; return; }
     // chia 8 cung 45°: trượt ngón quanh tâm là đổi hướng/chéo mượt
     const sector = Math.round(Math.atan2(dy, dx) / (Math.PI / 4));
@@ -87,7 +89,7 @@ export function bindTouch(onFirstTouch: () => void) {
     touch.x = d[0]; touch.y = d[1]; dpad.dataset.dir = d[2];
   };
   dpad.addEventListener('pointerdown', e => { e.preventDefault(); onFirstTouch();
-    dpadId = e.pointerId;
+    dpadId = e.pointerId; dpadRect = dpad.getBoundingClientRect();
     try { dpad.setPointerCapture(e.pointerId); } catch { /* noop */ }
     move(e); });
   dpad.addEventListener('pointermove', e => { if (e.pointerId === dpadId) move(e); });

@@ -10,6 +10,15 @@ import { net, netSend, closeNet } from '../config/net';
 import { qual } from '../config/quality';
 import type { EnemyCtx } from '../entities/Enemy';
 
+// v5.4: mã số cho snapshot gọn (thay chuỗi type/texture)
+const ETYPE_LIST = ['runner','shooter','turret','sniper','drone','hopper',
+  'spitter','carrier','tank'];
+const ETYPE_CODE: Record<string, number> = Object.fromEntries(
+  ETYPE_LIST.map((t, i) => [t, i]));
+const TEX_LIST = ['bullet','ebullet','bullet_s','laser','fireball','rock'];
+const TEX_CODE: Record<string, number> = Object.fromEntries(
+  TEX_LIST.map((t, i) => [t, i]));
+
 interface PlayerRun { score: number; lives: number; nextExtra: number;
   weapon: string; weaponLv: number; rapid: boolean }
 interface RunState { continues: number; hyper: number; coop: boolean;
@@ -76,6 +85,12 @@ export class GameScene extends Phaser.Scene {
   private ambientFx: Phaser.GameObjects.Particles.ParticleEmitter | null = null;
   private barrierDrawn = false; private trapDrawAt = 0;
   private snapBuf: { at: number; s: any }[] = [];
+  // v5.4 netcode: jitter đệm nội suy, dự đoán nhân vật khách, id địch ổn định
+  private snapJitter = 30; private lastSnapAt = 0;
+  private predX = 0; private predY = 0; private predInit = false;
+  private lastGuestT = 0; private netIdSeq = 0; private snapCount = 0;
+  private lastStaticSig = ''; private guestStatic: any = null;
+  private guestHudAt = 0;
   private lastInputJson = ''; private hudSig = ''; private hudAt = 0;
   private aliveCache: Player[] = []; private aliveCacheAt = -1;
   private enemyCtx: EnemyCtx | null = null;
@@ -98,6 +113,8 @@ export class GameScene extends Phaser.Scene {
     if (!this.run || !this.run.players) this.run = newRun(false);
     this.netRole = this.run.online ?? null;
     this.lastSnap = null; this.guestState = ''; this.snapBuf = []; this.lastInputJson = '';
+    this.predInit = false; this.lastGuestT = 0; this.snapJitter = 30; this.lastSnapAt = 0;
+    this.lastStaticSig = ''; this.guestStatic = null; this.snapCount = 0;
     this.hudSig = ''; this.aliveCacheAt = -1; this.frameNo = 0; this.playAt = 0;
     this.deadAt = [0, 0]; this.respawnBusy = [false, false]; this.lastMenuActAt = 0; this.ghostBoss = null; this.ghostCore = null;
     this.ghostE = []; this.ghostB = []; this.ghostEB = []; this.ghostPk = []; this.pendingDrops = [];
@@ -327,9 +344,19 @@ export class GameScene extends Phaser.Scene {
       for (const pl of this.players) if (pl.body) (pl.body as Phaser.Physics.Arcade.Body).enable = false;
       net.onMessage = (m: any) => {
         if (m && m.t === 'snap') {
+          const now = performance.now();
+          if (this.lastSnapAt) {
+            const gap = now - this.lastSnapAt;
+            this.snapJitter += (Math.abs(gap - 50) - this.snapJitter) * .15;
+          }
+          this.lastSnapAt = now;
+          m._eMap = new Map((m.enemies || []).map((e: any[]) => [e[7], e]));
+          if (m.sensors) this.guestStatic = { sensors: m.sensors, blocks: m.blocks };
+          else if (this.guestStatic) { m.sensors = this.guestStatic.sensors;
+            m.blocks = this.guestStatic.blocks; }
           this.lastSnap = m;
-          this.snapBuf.push({ at: performance.now(), s: m });
-          if (this.snapBuf.length > 4) this.snapBuf.shift();
+          this.snapBuf.push({ at: now, s: m });
+          while (this.snapBuf.length > 8) this.snapBuf.shift();
         }
       };
     } else if (this.netRole === 'host') {
@@ -1674,7 +1701,8 @@ export class GameScene extends Phaser.Scene {
 
   private emitHud() {
     if (this.netRole === 'host' && this.time.now >= this.snapAt) {
-      this.snapAt = this.time.now + 66;   // ~15 ảnh chụp/giây, khách nội suy 110ms
+      // v5.4: 25Hz khi mạng tốt, giảm khi RTT cao (snapshot đã gọn hơn nhiều)
+      this.snapAt = this.time.now + (net.rtt > 300 ? 66 : net.rtt > 170 ? 50 : 40);
       netSend(this.buildSnap());
     }
     const sig = this.run.players.map((pr, i) =>
@@ -1923,73 +1951,98 @@ export class GameScene extends Phaser.Scene {
     }
   }
   private buildSnap() {
+    // v5.4 snapshot gọn: chỉ thực thể gần khung hình, mã số thay chuỗi
+    // texture/type, sensors/blocks chỉ gửi khi đổi (trước đây gửi toàn bộ
+    // địch cả map + mọi block dạng chuỗi 15 lần/giây).
     const cam = this.cameras.main, r = Math.round;
+    const vl = this.viewLeft() - 300, vr = this.viewRight() + 300;
+    const vt = this.viewTop() - 300, vb = vt + this.viewH() + 600;
+    const near = (x: number, y: number) => x > vl && x < vr && y > vt && y < vb;
     const bullets: any[] = [], ebullets: any[] = [], pickups: any[] = [];
     this.bullets.children.each(c => { const b = c as Phaser.Physics.Arcade.Sprite;
-      if (b.active) bullets.push([b.texture.key, r(b.x), r(b.y),
-        Math.round(b.rotation * 100) / 100, Math.round(b.scaleX * 100) / 100]);
+      if (b.active && near(b.x, b.y)) bullets.push([TEX_CODE[b.texture.key] ?? 0,
+        r(b.x), r(b.y), r(b.rotation * 50), r(b.scaleX * 50)]);
       return true; });
     this.ebullets.children.each(c => { const b = c as Phaser.Physics.Arcade.Sprite;
-      if (b.active) ebullets.push([b.texture.key, r(b.x), r(b.y)]); return true; });
+      if (b.active && near(b.x, b.y))
+        ebullets.push([TEX_CODE[b.texture.key] ?? 1, r(b.x), r(b.y)]);
+      return true; });
     this.pickups.children.each(c => { const b = c as Phaser.Physics.Arcade.Sprite;
-      if (b.active) pickups.push([r(b.x), r(b.y), b.getData('letter')]); return true; });
-    return { t: 'snap', stage: this.stage, state: this.state,
+      if (b.active && near(b.x, b.y)) pickups.push([r(b.x), r(b.y), b.getData('letter')]);
+      return true; });
+    const sensors = this.sensors.map(v => [r(v.img.x), r(v.img.y), v.letter]);
+    const blocks = this.blocks.filter(b => b.active).map(b => r(b.x) + ',' + r(b.y));
+    const staticSig = sensors.length + ':' + blocks.length + ':' +
+      (blocks[0] || '') + (sensors[0] ? sensors[0][0] : '');
+    const sendStatic = staticSig !== this.lastStaticSig ||
+      (++this.snapCount % 50 === 0);   // làm mới mỗi ~2s phòng mất gói
+    if (sendStatic) this.lastStaticSig = staticSig;
+    const snap: any = { t: 'snap', stage: this.stage, state: this.state,
       menuSel: this.menuSel, continues: this.run.continues, hyper: this.run.hyper,
       camX: r(cam.scrollX), camY: r(cam.scrollY),
       msg: this.time.now < this.msgUntil ? this.msg : '',
-      players: this.players.map((p, i) => ({ x: r(p.x), y: r(p.y), face: p.face,
-        prone: p.prone, dead: p.dead, frame: Number(p.frame.name) || 0,
-        rot: Math.round(p.rotation * 100) / 100, alpha: p.alpha,
-        weapon: p.weapon, lv: p.weaponLv, rapid: p.rapid, hp: p.hp,
+      players: this.players.map((pl, i) => ({ x: r(pl.x), y: r(pl.y), face: pl.face,
+        prone: pl.prone, dead: pl.dead, frame: Number(pl.frame.name) || 0,
+        alpha: Math.round(pl.alpha * 20) / 20,
+        weapon: pl.weapon, lv: pl.weaponLv, rapid: pl.rapid, hp: pl.hp,
         score: this.run.players[i].score, lives: this.run.players[i].lives,
-        barrier: this.time.now < p.barrierUntil,
-        td: p.tdDir })),
-      enemies: this.enemies.filter(e => e.active).map(e =>
-        [e.type, r(e.x), r(e.y), e.flipX ? 1 : 0, Number(e.frame.name) || 0,
-         Math.round(e.rotation * 100) / 100, e.letter || '']),
+        barrier: this.time.now < pl.barrierUntil, td: pl.tdDir })),
+      enemies: this.enemies.filter(e => e.active && near(e.x, e.y)).map(e =>
+        [ETYPE_CODE[e.type] ?? 0, r(e.x), r(e.y), e.flipX ? 1 : 0,
+         Number(e.frame.name) || 0, r(e.rotation * 50), e.letter || '',
+         (e as any)._nid ?? ((e as any)._nid = ++this.netIdSeq)]),
       bullets, ebullets, pickups,
-      sensors: this.sensors.map(v => [r(v.img.x), r(v.img.y), v.letter]),
-      blocks: this.blocks.filter(b => b.active).map(b => r(b.x) + ',' + r(b.y)),
       boss: this.boss ? { x: r(this.boss.x), y: r(this.boss.y), hp: this.boss.hp,
         max: this.boss.max, dead: this.boss.dead, shield: this.boss.shield,
         coreX: r(this.boss.core.x), coreY: r(this.boss.core.y) } : null };
+    if (sendStatic) { snap.sensors = sensors; snap.blocks = blocks; }
+    return snap;
   }
   private guestUpdate(time: number) {
-    // gửi phím khi thay đổi + nhịp tim 10Hz (đỡ tốn băng thông/CPU điện thoại)
+    // phím: gửi ngay khi đổi + nhịp tim 20Hz (gói bitmask rất nhỏ, mất
+    // một gói thì 50ms sau có gói mới — hết trễ phím do chờ nhịp tim cũ)
     const inpNow = this.readInput(0);
-    const inpJson = JSON.stringify(inpNow);
-    if (inpJson !== this.lastInputJson || time >= this.inputAt) {
-      this.lastInputJson = inpJson; this.inputAt = time + 100;
+    const inpBits = (inpNow.left ? 1 : 0) | (inpNow.right ? 2 : 0) |
+      (inpNow.up ? 4 : 0) | (inpNow.down ? 8 : 0) | (inpNow.shoot ? 16 : 0) |
+      (inpNow.jump ? 32 : 0) | (inpNow.aimLock ? 64 : 0) |
+      ((inpNow as any).proneDown ? 128 : 0);
+    if (String(inpBits) !== this.lastInputJson || time >= this.inputAt) {
+      this.lastInputJson = String(inpBits); this.inputAt = time + 50;
       netSend({ t: 'input', inp: inpNow });
     }
     const latest = this.lastSnap;
     if (!latest) { return; }
-    // đệm nội suy 110ms: vẽ trạng thái ở quá khứ gần, trộn 2 snapshot
-    // -> hết giật hình do snapshot 15Hz qua MQTT (video người chơi gửi)
+    // v5.4 nội suy theo jitter thật + NGOẠI SUY khi gói chậm: bản cũ đệm
+    // cố định 110ms, gói tới trễ là hình đứng yên rồi nhảy vọt (rubber-band
+    // trong video dù FPS 60). Nay đệm = 70..170ms theo jitter, quá đệm thì
+    // đi tiếp theo vận tốc snapshot cuối tối đa 120ms.
     let s = latest;
     const buf = this.snapBuf;
     if (buf.length >= 2 && latest.state === 'play') {
-      const renderAt = performance.now() - 110;
-      let a = buf[0], b = buf[buf.length - 1];
-      for (let i = 0; i < buf.length - 1; i++)
+      const delay = Math.min(170, Math.max(70, 65 + this.snapJitter * 1.6));
+      const renderAt = performance.now() - delay;
+      let a = buf[buf.length - 2], b = buf[buf.length - 1];
+      if (renderAt <= buf[0].at) { a = b = buf[0]; }
+      else for (let i = 0; i < buf.length - 1; i++)
         if (buf[i].at <= renderAt && buf[i + 1].at >= renderAt) {
           a = buf[i]; b = buf[i + 1]; break;
         }
-      if (a !== b && a.s.stage === b.s.stage) {
-        const f = Math.min(1, Math.max(0,
-          (renderAt - a.at) / Math.max(1, b.at - a.at)));
+      if (a.s.stage === b.s.stage) {
+        const span = Math.max(1, b.at - a.at);
+        // f>1 = ngoại suy (giới hạn +120ms), f<0 không xảy ra
+        const f = Math.min(1 + 120 / span, Math.max(0, (renderAt - a.at) / span));
         const lerp = (u: number, v: number) => u + (v - u) * f;
         s = { ...b.s,
           camX: lerp(a.s.camX, b.s.camX), camY: lerp(a.s.camY, b.s.camY),
           players: b.s.players.map((bp: any, i: number) => {
             const ap = a.s.players[i];
-            return ap ? { ...bp, x: lerp(ap.x, bp.x), y: lerp(ap.y, bp.y) } : bp;
+            return ap && !bp.dead && !ap.dead
+              ? { ...bp, x: lerp(ap.x, bp.x), y: lerp(ap.y, bp.y) } : bp;
           }),
-          enemies: b.s.enemies.map((be: any[], i: number) => {
-            const ae = a.s.enemies[i];
-            return ae && ae[0] === be[0]
-              ? [be[0], lerp(ae[1], be[1]), lerp(ae[2], be[2]), be[3], be[4], be[5]]
-              : be;
+          enemies: b.s.enemies.map((be: any[]) => {
+            const ae = a.s._eMap?.get(be[7]);
+            return ae ? [be[0], lerp(ae[1], be[1]), lerp(ae[2], be[2]),
+              be[3], be[4], be[5], be[6], be[7]] : be;
           }),
           boss: b.s.boss && a.s.boss ? { ...b.s.boss,
             x: lerp(a.s.boss.x, b.s.boss.x), y: lerp(a.s.boss.y, b.s.boss.y),
@@ -2010,26 +2063,41 @@ export class GameScene extends Phaser.Scene {
     this.run.hyper = s.hyper; this.run.continues = s.continues; this.refreshJumpBtn();
     this.menuSel = s.menuSel;
     const cam = this.cameras.main;
-    cam.scrollX += (s.camX - cam.scrollX) * .5;
-    cam.scrollY += (s.camY - cam.scrollY) * .5;
+    cam.scrollX = s.camX; cam.scrollY = s.camY;
     if (!this.topDown) {
       this.far.tilePositionX = cam.scrollX * .18;
       if (!qual.low) this.mid.tilePositionX = cam.scrollX * .45;
     }
-    // người chơi (nội suy mượt; 2P của mình dự đoán nhẹ theo phím)
-    const myInp = this.readInput(0);
+    const myInp = inpNow;
     s.players.forEach((sp: any, i: number) => {
       const p = this.players[i]; if (!p) return;
       const pr = this.run.players[i];
       pr.score = sp.score; pr.lives = sp.lives;
       p.weapon = sp.weapon; p.weaponLv = sp.lv; p.rapid = sp.rapid; p.hp = sp.hp;
       p.dead = sp.dead; p.face = sp.face; p.tdDir = sp.td;
-      let tx = sp.x, ty = sp.y;
-      if (i === 1 && !sp.dead) {   // dự đoán nhẹ cho nhân vật của khách
-        tx += ((myInp.right ? 1 : 0) - (myInp.left ? 1 : 0)) * 26;
-        if (this.topDown) ty += ((myInp.down ? 1 : 0) - (myInp.up ? 1 : 0)) * 26;
+      if (i === 1 && !sp.dead && s.state === 'play') {
+        // v5.4 dự đoán phía khách: nhân vật của mình chạy ngay theo phím
+        // (không chờ vòng MQTT), hoà giải dần về vị trí host xác nhận.
+        const dt = Math.min(.05, Math.max(0,
+          (time - (this.lastGuestT || time)) / 1000));
+        if (!this.predInit) { this.predX = sp.x; this.predY = sp.y;
+          this.predInit = true; }
+        const dx = (myInp.right ? 1 : 0) - (myInp.left ? 1 : 0);
+        const dy = (myInp.down ? 1 : 0) - (myInp.up ? 1 : 0);
+        const spd = this.topDown ? 292 : 302;
+        const m = this.topDown && dx && dy ? spd * .7071 : spd;
+        if (!sp.prone) this.predX += dx * m * dt;
+        if (this.topDown) this.predY += dy * m * dt;
+        else this.predY = sp.y;   // trục Y (nhảy/trọng lực) theo host
+        const errX = sp.x - this.predX, errY = sp.y - this.predY;
+        if (Math.hypot(errX, errY) > 200) { this.predX = sp.x; this.predY = sp.y; }
+        else { const k = 1 - Math.exp(-dt * 7);
+          this.predX += errX * k; if (this.topDown) this.predY += errY * k; }
+        p.x = this.predX; p.y = this.predY;
+      } else {
+        if (i === 1) this.predInit = false;
+        p.x = sp.x; p.y = sp.y;
       }
-      p.x += (tx - p.x) * .55; p.y += (ty - p.y) * .55;
       p.setFlipX(sp.face < 0); p.setAlpha(sp.dead ? .35 : sp.alpha);
       p.setVisible(!sp.dead || sp.alpha > 0);
       if (this.topDown) { p.setFrame(sp.frame); p.arm.setVisible(false); }
@@ -2059,21 +2127,29 @@ export class GameScene extends Phaser.Scene {
     };
     pool(this.ghostE, s.enemies.length, 'runner').forEach((im, i) => {
       const e = s.enemies[i]; if (!e) return;
-      const tex = e[0] === 'carrier' && e[6] ? 'carrier_' + e[6]
-        : this.topDown ? (tdTex[e[0]] ?? 'td_runner') : e[0];
-      im.setTexture(tex, e[4]).setOrigin(.5, this.topDown ? .5 : 1)
-        .setFlipX(!!e[3]).setRotation(e[5] || 0);
-      im.x += (e[1] - im.x) * .6; im.y += (e[2] - im.y) * .6;
-      if (Math.abs(e[1] - im.x) > 240) { im.x = e[1]; im.y = e[2]; }
+      const etype = ETYPE_LIST[e[0]] ?? 'runner';
+      const tex = etype === 'carrier' && e[6] ? 'carrier_' + e[6]
+        : this.topDown ? (tdTex[etype] ?? 'td_runner') : etype;
+      if ((im as any)._tex !== tex || (im as any)._fr !== e[4]) {
+        (im as any)._tex = tex; (im as any)._fr = e[4];
+        im.setTexture(tex, e[4]);
+      }
+      im.setOrigin(.5, this.topDown ? .5 : 1)
+        .setFlipX(!!e[3]).setRotation((e[5] || 0) / 50);
+      im.x = e[1]; im.y = e[2];
     });
     pool(this.ghostB, s.bullets.length, 'bullet').forEach((im, i) => {
       const b = s.bullets[i]; if (!b) return;
-      im.setTexture(b[0]).setDepth(24).setPosition(b[1], b[2])
-        .setRotation(b[3]).setScale(b[4]);
+      const btex = TEX_LIST[b[0]] ?? 'bullet';
+      if ((im as any)._tex !== btex) { (im as any)._tex = btex; im.setTexture(btex); }
+      im.setDepth(24).setPosition(b[1], b[2])
+        .setRotation(b[3] / 50).setScale(b[4] / 50);
     });
     pool(this.ghostEB, s.ebullets.length, 'ebullet').forEach((im, i) => {
       const b = s.ebullets[i]; if (!b) return;
-      im.setTexture(b[0]).setDepth(24).setPosition(b[1], b[2]);
+      const etex = TEX_LIST[b[0]] ?? 'ebullet';
+      if ((im as any)._tex !== etex) { (im as any)._tex = etex; im.setTexture(etex); }
+      im.setDepth(24).setPosition(b[1], b[2]);
     });
     while (this.ghostPk.length < s.pickups.length)
       this.ghostPk.push(this.add.image(0, 0, 'pickup').setDepth(14));
@@ -2082,12 +2158,12 @@ export class GameScene extends Phaser.Scene {
       img.setVisible(!!pk);
       if (pk) img.setTexture(this.pickupTex(pk[2])).setPosition(pk[0], pk[1]);
     });
-    const aliveSensors = new Set(s.sensors.map((v: any) => v[0] + ',' + v[1]));
+    const aliveSensors = new Set((s.sensors || []).map((v: any) => v[0] + ',' + v[1]));
     for (const sen of this.sensors) {
       const on = aliveSensors.has(Math.round(sen.img.x) + ',' + Math.round(sen.img.y));
       sen.img.setVisible(on); sen.label.setVisible(on);
     }
-    const aliveBlocks = new Set(s.blocks);
+    const aliveBlocks = new Set(s.blocks || []);
     for (const b of this.blocks)
       b.setVisible(aliveBlocks.has(Math.round(b.x) + ',' + Math.round(b.y)));
     if (s.boss && !this.ghostBoss) {
@@ -2128,7 +2204,9 @@ export class GameScene extends Phaser.Scene {
                this.menuSel !== (this as any)._guestSel) {
       (this as any)._guestSel = this.menuSel; this.refreshOverlay();
     }
-    this.emitHudGuest(s);
+    this.lastGuestT = time;
+    if (time >= this.guestHudAt) { this.guestHudAt = time + 120;
+      this.emitHudGuest(s); }
   }
   private emitHudGuest(s: any) {
     this.game.events.emit('hud', {

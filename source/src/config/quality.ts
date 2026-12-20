@@ -6,12 +6,18 @@ import { save } from './save';
  *  Điện thoại yếu/iOS Safari được ưu tiên mượt hơn đẹp. */
 const weakDevice = (navigator.hardwareConcurrency || 8) <= 4 ||
   ((navigator as unknown as { deviceMemory?: number }).deviceMemory || 8) <= 4;
+// v5.4: điện thoại (Android/iOS) mặc định Tự động = Thấp trước, mượt đã
+// rồi tự nâng Cao khi FPS bền >55 — trước đây máy 8 nhân vẫn chạy Cao và
+// giật dù FPS counter hiện 59-60 (frame time không đều).
+const mobileUA = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
+  matchMedia('(pointer:coarse)').matches;
 export const qual = {
   // máy yếu mặc định chạy mức thấp ngay từ đầu (cài đặt Tự động)
-  low: weakDevice && save.settings.quality === 0,
+  low: (weakDevice || mobileUA) && save.settings.quality === 0,
   fps: 60,
   _ema: 60,
   _lowSince: 0,
+  _highSince: 0,
   _decided: false,
   /** gọi mỗi frame với delta ms; trả true nếu vừa đổi mức chất lượng */
   _lastNow: 0,
@@ -33,7 +39,10 @@ export const qual = {
         if (!this._lowSince) this._lowSince = now;
         else if (now - this._lowSince > 2000) want = true;
       } else this._lowSince = 0;
-    }
+    } else if (!weakDevice && this._ema > 55) {
+      if (!this._highSince) this._highSince = now;
+      else if (now - this._highSince > 4000) want = false;
+    } else this._highSince = 0;
     if (want !== this.low) { this.low = want; this._decided = true; return true; }
     return false;
   },
