@@ -149,10 +149,13 @@ export class GameScene extends Phaser.Scene {
       this.mid = this.far;
     } else {
       const vw = this.viewW(), vh = this.viewH();
+      // v5.8: nền trang trí (nhà/giàn khung đỏ) làm mờ + ngả màu lạnh để
+      // nhìn là biết ở PHÍA SAU, không giống vật cản đặc đi xuyên qua được
+      // (ảnh người chơi: hai nhân vật đứng trong khung giàn đỏ của nền).
       this.far = this.add.tileSprite(W / 2, H / 2, vw + 40, vh + 40, 'bg' + theme + '_far')
-        .setOrigin(.5).setScrollFactor(0).setDepth(-3);
+        .setOrigin(.5).setScrollFactor(0).setDepth(-3).setAlpha(.82).setTint(0xaeb9cc);
       this.mid = this.add.tileSprite(W / 2, H / 2, vw + 40, vh + 40, 'bg' + theme + '_mid')
-        .setOrigin(.5).setScrollFactor(0).setDepth(-2);
+        .setOrigin(.5).setScrollFactor(0).setDepth(-2).setAlpha(.48).setTint(0x93a2b8);
       const pit = this.add.graphics().setScrollFactor(0).setDepth(-1);
       pit.fillGradientStyle(0x1a120b, 0x1a120b, 0x000000, 0x000000, 1);
       pit.fillRect(W / 2 - vw / 2 - 20, GY, vw + 40, vh);
@@ -1142,6 +1145,78 @@ export class GameScene extends Phaser.Scene {
   // ---------------------------------------------------------- vòng lặp chính
   /** Bước lên bậc thấp (<=64px: thùng, bậc bunker, mép dốc) thay vì kẹt
    *  vào cạnh khối như tường vô hình — video người chơi đi tới chỗ là đứng. */
+  /** v5.8: mọi hình chữ nhật ĐẶC thật (có va chạm) của màn hiện tại. */
+  private solidRects(): { x: number; y: number; w: number; h: number }[] {
+    return this.topDown ? this.built.tdObstacles
+      : this.built.platforms.filter(pl => pl.type === 'solid');
+  }
+  private rectHitsSolid(x: number, y: number, w: number, h: number,
+                        except?: object): boolean {
+    for (const pl of this.solidRects()) {
+      if (pl === except) continue;
+      if (x < pl.x + pl.w - 1 && x + w > pl.x + 1 &&
+          y < pl.y + pl.h - 1 && y + h > pl.y + 1) return true;
+    }
+    return false;
+  }
+  /** v5.8 lưới an toàn chống đi xuyên/đứng trong vật cản: nếu thân nhân
+   *  vật lọt vào khối đặc (bước lên bậc dịch chuyển, đứng dậy khi nằm,
+   *  camera kẹp vị trí, hồi sinh) thì đẩy ra theo trục lún nông nhất.
+   *  Đứng trên mặt khối (chân chạm mặt trên) không bị đẩy. */
+  private depenetrate(p: Player) {
+    const b = p.body as Phaser.Physics.Arcade.Body;
+    for (let iter = 0; iter < 3; iter++) {
+      let moved = false;
+      for (const pl of this.solidRects()) {
+        const ox = Math.min(b.x + b.width, pl.x + pl.w) - Math.max(b.x, pl.x);
+        const oy = Math.min(b.y + b.height, pl.y + pl.h) - Math.max(b.y, pl.y);
+        if (ox <= .5 || oy <= .5) continue;
+        let dx = 0, dy = 0;
+        if (!this.topDown && b.y + b.height - pl.y < 18 && b.velocity.y >= -60)
+          dy = -oy;                       // đang đáp/đứng trên mặt khối
+        else if (ox < oy)
+          dx = (b.x + b.width / 2 < pl.x + pl.w / 2 ? -ox : ox);
+        else
+          dy = (b.y + b.height / 2 < pl.y + pl.h / 2 ? -oy : oy);
+        p.x += dx; p.y += dy; b.position.x += dx; b.position.y += dy;
+        if (b.prev) { b.prev.x += dx; b.prev.y += dy; }
+        if (dx && Math.sign(b.velocity.x) === -Math.sign(dx)) b.velocity.x = 0;
+        if (dy < 0 && b.velocity.y > 0) b.velocity.y = 0;
+        if (dy > 0 && b.velocity.y < 0) b.velocity.y = 0;
+        moved = true;
+      }
+      if (!moved) break;
+    }
+  }
+  /** v5.8: dự đoán phía khách cũng phải chặn vật đặc như host — bản cũ
+   *  predX/predY chạy thẳng xuyên tường/thùng rồi mới bị host kéo về. */
+  private clampPred(prone: boolean) {
+    const hw = this.topDown ? 15 : prone ? 23 : 10;
+    const hh = this.topDown ? 15 : prone ? 18 : 48;
+    for (let iter = 0; iter < 3; iter++) {
+      let moved = false;
+      for (const pl of this.solidRects()) {
+        const top = this.topDown ? this.predY - hh : this.predY - hh;
+        const bot = this.topDown ? this.predY + hh : this.predY;
+        const ox = Math.min(this.predX + hw, pl.x + pl.w) -
+                   Math.max(this.predX - hw, pl.x);
+        const oy = Math.min(bot, pl.y + pl.h) - Math.max(top, pl.y);
+        if (ox <= .5 || oy <= .5) continue;
+        if (!this.topDown && bot - pl.y < 14 && this.predVy >= 0 &&
+            !this.predJumping) {
+          this.predY = pl.y; this.predGroundY = pl.y;   // đứng trên mặt khối
+        } else if (ox < oy) {
+          this.predX += this.predX < pl.x + pl.w / 2 ? -ox : ox;
+        } else if (this.topDown) {
+          this.predY += this.predY < pl.y + pl.h / 2 ? -oy : oy;
+        } else if (top < pl.y + pl.h / 2) {   // đầu đụng trần khối
+          this.predY += oy; if (this.predVy < 0) this.predVy = 0;
+        } else this.predY -= oy;
+        moved = true;
+      }
+      if (!moved) break;
+    }
+  }
   private stepUp(p: Player, inp: InputState) {
     const b = p.body as Phaser.Physics.Arcade.Body;
     if (p.prone || !(b.blocked.down || p.externalGround)) return;
@@ -1155,6 +1230,10 @@ export class GameScene extends Phaser.Scene {
         ? pl.x >= p.x - 10 && pl.x <= p.x + 44
         : pl.x + pl.w <= p.x + 10 && pl.x + pl.w >= p.x - 44;
       if (!edgeNear) continue;
+      // v5.8: chỉ bước lên khi chỗ đáp trống thật — bản cũ dịch chuyển
+      // thẳng lên mặt bậc kể cả khi phía trên có tường/khối khác, nhân
+      // vật lọt vào trong vật cản rồi đi xuyên qua nó.
+      if (this.rectHitsSolid(p.x - 10, pl.y - 1 - 48, 20, 48, pl)) continue;
       const vx = b.velocity.x;
       p.y = pl.y - 1; b.reset(p.x, p.y);
       b.setVelocity(Math.abs(vx) > 60 ? vx : dir * 190, 0);
@@ -1295,30 +1374,21 @@ export class GameScene extends Phaser.Scene {
         this.updateTdCheckpoint(p);
         p.x = Phaser.Math.Clamp(p.x, 86, W - 86);
         p.y = Phaser.Math.Clamp(p.y, 60, this.built.len - 50);
+        this.depenetrate(p);
       } else {
         p.externalGround = this.slopeSnap(p, p.body as Phaser.Physics.Arcade.Body, 0);
+        const wasProne = p.prone;
         p.updatePlayer(time, inp, () => this.oneways.some(pl =>
           Math.abs(p.y - pl.y) < 6 && p.x > pl.x - 6 && p.x < pl.x + pl.width + 6));
+        // v5.8: đứng dậy từ nằm mà đầu/thân lọt vào khối đặc (trần thấp,
+        // sát tường) thì nằm lại, không xuyên qua vật cản.
+        if (wasProne && !p.prone &&
+            this.rectHitsSolid(p.x - 10, p.y - 48, 20, 48)) p.setProne(true);
         this.stepUp(p, inp);
-        // chống kẹt người chơi: giữ hướng đi, đứng trên đất mà 0,8s không
-        // nhúc nhích và có vật cản trước mặt -> tự nhảy qua, không đứng chôn chân
-        {
-          const st = this.plStuck[p.idx];
-          const wantDir = inp.right ? 1 : inp.left ? -1 : 0;
-          const grounded2 = p.body!.blocked.down || p.body!.touching.down || p.externalGround;
-          if (wantDir && grounded2 && !p.prone &&
-              Math.abs(p.x - st.x) < 3 && Math.abs(p.y - st.y) < 3) {
-            if (!st.at) st.at = time;
-            else if (time - st.at > 800) {
-              const ahead = p.x + wantDir * 40;
-              const obstacle = this.built.platforms.some(pl => pl.type === 'solid' &&
-                ahead > pl.x - 8 && ahead < pl.x + pl.w + 8 &&
-                pl.y < p.y - 10 && pl.y > p.y - 170);
-              if (obstacle) p.setVelocity(wantDir * 230, -950);  // nhảy cao qua tường bunker
-              st.at = time;
-            }
-          } else { st.x = p.x; st.y = p.y; st.at = 0; }
-        }
+        this.depenetrate(p);
+        // v5.8: BỎ tự nhảy qua vật cản khi giữ hướng 0,8s — người chơi
+        // không bấm nhảy mà nhân vật tự vượt tường trông như đi xuyên
+        // vật cản. Tường đặc phải chặn; muốn qua thì người chơi tự nhảy.
         p.x = Phaser.Math.Clamp(p.x,
           this.bossSpawned ? this.built.arenaX + 14 : 14, this.built.len - 24);
         this.updateSafeGround(p);
@@ -1368,8 +1438,10 @@ export class GameScene extends Phaser.Scene {
       this.camMinX = Math.max(this.camMinX, target);
       cam.scrollX += (this.camMinX - cam.scrollX) * .12;
       if (cam.scrollX < this.camMinX - 2) cam.scrollX = this.camMinX - 2;
-      for (const p of this.alivePlayers())
+      for (const p of this.alivePlayers()) {
         p.x = Phaser.Math.Clamp(p.x, this.viewLeft() + 26, this.viewRight() - 26);
+        this.depenetrate(p);   // v5.8: kẹp camera không đẩy xuyên vật cản
+      }
       if (this.stage === 3) {   // leo dọc: camera chỉ cuộn lên
         const midY = this.alivePlayers().reduce((a, p) => a + p.y, 0) /
           Math.max(1, this.alivePlayers().length);
@@ -2264,6 +2336,7 @@ export class GameScene extends Phaser.Scene {
             else this.predY = sp.y;
           }
         }
+        this.clampPred(!!sp.prone);   // v5.8: dự đoán không xuyên vật đặc
         p.x = this.predX; p.y = this.predY;
       } else {
         if (i === 1) this.predInit = false;

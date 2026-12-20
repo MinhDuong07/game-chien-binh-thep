@@ -37,13 +37,13 @@ export function layoutControls() {
     el.style.right = 'auto'; el.style.bottom = 'auto';
     if (size) { el.style.width = size + 'px'; el.style.height = size + 'px'; }
   };
-  const dpad = 128 * ts, btn = 54 * ts;
+  const dpad = 92 * ts, btn = 54 * ts; // v5.8: hình nhỏ hơn hẳn, vùng chạm ẩn giữ nguyên
   // safe-area thật (tai thỏ iPhone, thanh bên Samsung) + lùi cụm nút vào
   // trong ~48px khỏi mép máy: sát mép rất khó bấm trúng (người chơi báo)
   const cs = getComputedStyle(document.documentElement);
   const inset = (v: string) => parseFloat(cs.getPropertyValue(v)) || 0;
   const sal = inset('--sal'), sar = inset('--sar'), sab = inset('--sab');
-  place('dpad', sal + 48 + dpad / 2, h - sab - 40 - dpad / 2, dpad);
+  place('dpad', sal + 48 + 64 * ts, h - sab - 40 - 64 * ts, dpad); // tâm giữ nguyên vị trí cũ
   place('btnShoot', w - sar - 48 - btn - 16 * ts, h - sab - 44 - btn / 2, btn); // A xanh dưới
   place('btnJump', w - sar - 48 - btn / 2, h - sab - 44 - btn - 22 * ts, btn);  // B cam trên
   const pause = document.getElementById('btnPause');
@@ -78,7 +78,7 @@ export function bindTouch(onFirstTouch: () => void) {
     touch.rawX = dx; touch.rawY = dy;
     // núm theo ngón qua transform (compositor, không repaint bóng đổ)
     if (knobEl) knobEl.style.transform =
-      `translate(calc(-50% + ${dx * 38}px), calc(-50% + ${dy * 38}px))`;
+      `translate(calc(-50% + ${dx * 27}px), calc(-50% + ${dy * 27}px))`;
     if (m < .18) { touch.x = 0; touch.y = 0; dpad.dataset.dir = ''; return; }
     // chia 8 cung 45°: trượt ngón quanh tâm là đổi hướng/chéo mượt
     const sector = Math.round(Math.atan2(dy, dx) / (Math.PI / 4));
@@ -89,7 +89,7 @@ export function bindTouch(onFirstTouch: () => void) {
     touch.x = d[0]; touch.y = d[1]; dpad.dataset.dir = d[2];
   };
   dpad.addEventListener('pointerdown', e => { e.preventDefault(); onFirstTouch();
-    dpadId = e.pointerId; dpadRect = dpad.getBoundingClientRect();
+    dpadId = e.pointerId; dpadRect = dpad.getBoundingClientRect(); dpad.classList.add('on');
     try { dpad.setPointerCapture(e.pointerId); } catch { /* noop */ }
     move(e); });
   // v5.6: lấy mẫu chạm mới nhất trong loạt coalesced events (Android
@@ -105,11 +105,11 @@ export function bindTouch(onFirstTouch: () => void) {
     if (dpadId !== null && e.pointerId === dpadId) move(latest(e));
   }, { passive: false });
   const end = (e: PointerEvent) => { if (e.pointerId === dpadId) {
-    dpadId = null; touch.x = 0; touch.y = 0; touch.rawX = 0; touch.rawY = 0;
+    dpadId = null; dpad.classList.remove('on'); touch.x = 0; touch.y = 0; touch.rawX = 0; touch.rawY = 0;
     dpad.dataset.dir = ''; resetTouch(); } };
   dpad.addEventListener('pointerup', end); dpad.addEventListener('pointercancel', end);
   dpad.addEventListener('lostpointercapture', () => {
-    dpadId = null; touch.x = 0; touch.y = 0; touch.rawX = 0; touch.rawY = 0;
+    dpadId = null; dpad.classList.remove('on'); touch.x = 0; touch.y = 0; touch.rawX = 0; touch.rawY = 0;
     dpad.dataset.dir = ''; });
   const btn = (id: string, set: (v: boolean) => void) => {
     const el = document.getElementById(id)!;
@@ -138,7 +138,7 @@ export function bindTouch(onFirstTouch: () => void) {
   // v5.7: khóa màn hình/chuyển app/mất focus giữa lúc giữ cần: pointerup
   // không bao giờ tới, touch.x kẹt hướng cũ và nhịp tim phím gửi hướng đó
   // mãi -> máy bỏ không nhân vật vẫn tự chạy. Mất focus là thả hết.
-  const releaseAll = () => { dpadId = null; resetTouch(); };
+  const releaseAll = () => { dpadId = null; dpad.classList.remove('on'); resetTouch(); };
   addEventListener('blur', releaseAll);
   addEventListener('pagehide', releaseAll);
   document.addEventListener('visibilitychange', () => {
