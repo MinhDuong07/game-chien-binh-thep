@@ -94,7 +94,7 @@ let guestInGame = false;
 let startDelivered = false;            // khách: chỉ giao lệnh start một lần
 let verWarned = false;
 
-const HANDSHAKE = new Set(['presence', 'hello', 'ack', 'start', 'ingame', 'ping', 'rtc']);
+const HANDSHAKE = new Set(['presence', 'hello', 'ack', 'start', 'ready', 'ingame', 'ping', 'rtc']);
 // pong KHÔNG thuộc HANDSHAKE: chỉ trả về đúng broker ping đã tới để đo RTT
 
 const INP_BITS = ['left','right','up','down','shoot','jump','aimLock','proneDown'] as const;
@@ -114,6 +114,13 @@ function publish(ch: string, m: any, retain = false, onlyUrl = '') {
     if (dc && dc.readyState === 'open') {
       try { dc.send(body); return; } catch { /* rơi xuống MQTT */ }
     }
+  }
+  // v5.6: start/ready gửi thêm qua kênh P2P tin cậy (nếu đã mở) để hai máy
+  // nhận lệnh gần như cùng lúc; MQTT vẫn gửi dự phòng, phía nhận lọc trùng
+  // theo _seq nên không xử lý hai lần.
+  if (!retain && !onlyUrl && (m.t === 'start' || m.t === 'ready') &&
+      dcRel && dcRel.readyState === 'open') {
+    try { dcRel.send(body); } catch { /* MQTT ở dưới vẫn chạy */ }
   }
   const all = retain || HANDSHAKE.has(m.t);
   let targets: Conn[];
@@ -240,6 +247,11 @@ function wireDc(dc: RTCDataChannel) {
   dc.onmessage = ev => {
     let m: any; try { m = JSON.parse(ev.data); } catch { return; }
     if (!m || m._sid === sid) return;
+    if (m._seq != null) {           // lọc trùng start/ready gửi cả 2 đường
+      const key = m._sid + ':' + m._seq;
+      if (seen.has(key)) return;
+      seen.add(key);
+    }
     if (m.t === 'ping') {   // pong trả ngay trên kênh P2P để đo ping thật
       try { dc.send(JSON.stringify({ t: 'pong', ts: m.ts, _sid: sid })); }
       catch { /* bỏ qua */ }
@@ -335,7 +347,7 @@ export function hostRoom(code: string, onReady: () => void,
   connectAll(() => {
     presence();
     every(3000, presence);
-    every(2500, () => sendPing('host'));
+    every(1000, () => sendPing('host'));
     onReady();
     every(2000, () => {
       if (guestSeen && !closedFired && Date.now() - lastGuestAt > 12000) {
@@ -383,12 +395,19 @@ export function joinRoom(code: string, onJoined: () => void,
   closeNet();
   code = code.toUpperCase();
   net.role = 'guest'; net.code = code;
-  let joined = false, failed = false, started = false;
+  let joined = false, failed = false, started = false, readyLoop = false;
   let lastHostAt = 0, closedFired = false;
   const fail = (s: string) => { if (!joined && !failed) { failed = true; onErr(s); } };
   const markJoined = () => {
     if (joined) return;
     joined = true; net.connected = true; onJoined();
+    // v5.6: báo SẴN SÀNG lặp lại tới khi nhận start — chủ phòng chờ tín
+    // hiệu này (và kênh P2P mở) mới bắt đầu, hai máy vào trận cùng lúc
+    // thay vì chủ vào trước, khách nhập mã vào sau như người chơi báo.
+    if (!readyLoop) { readyLoop = true;
+      const rd = () => { if (!started) publish('guest', { t: 'ready' }); };
+      rd(); every(700, rd);
+    }
   };
   onStep?.('Đang tìm phòng ' + code + '…');
   const hello = () => { if (!started) publish('guest', { t: 'hello' }); };
@@ -396,7 +415,7 @@ export function joinRoom(code: string, onJoined: () => void,
     onStep?.('Đã nối máy chủ, đang chờ chủ phòng xác nhận…');
     hello();
     every(1200, hello);               // gửi lại tới khi nhận start
-    every(2500, () => sendPing('guest'));
+    every(1000, () => sendPing('guest'));
     // phòng không tồn tại: không thấy presence/ack/start trong 20 giây.
     // Vẫn tiếp tục gửi hello sau đó: chủ phòng vào muộn vẫn bắt được.
     later(20000, () => fail('Chưa thấy phòng ' + code + ' — kiểm tra: mã đúng chưa, ' +

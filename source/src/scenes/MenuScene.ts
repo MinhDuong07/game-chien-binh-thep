@@ -116,18 +116,41 @@ export class MenuScene extends Phaser.Scene {
     this.roomCode = makeCode(); this.netErr = false; this.guestIn = false;
     this.netMsg = 'Đang tạo phòng…';
     this.goto('host');
+    // v5.6 BẮT ĐẦU ĐỒNG BỘ: chủ phòng Ở LẠI lobby chờ khách báo sẵn sàng
+    // và kênh P2P mở xong (tối đa ~4,5 giây, không mở được thì đi MQTT như
+    // cũ) rồi mới ra lệnh start — hết cảnh chủ vào trận trước, khách nhập
+    // mã vào sau. Vào màn giới thiệu còn đếm 3-2-1 chung (GameScene).
+    let guestAt = 0, guestReady = false;
     const begin = () => {
       if (this.guestIn) return; this.guestIn = true;
       netSend({ t: 'start', diff: save.difficulty, secret: this.secret10 });
-      this.coop = true; this.startRun(0, 'host');
+      this.coop = true;
+      // chờ một nhịp cho khách nhận start + tải màn, hai máy hiện cùng lúc
+      this.time.delayedCall(net.transport === 'p2p' ? 80 : 350,
+        () => this.startRun(0, 'host'));
     };
-    net.onMessage = (m: any) => { if (m && m.t === 'hello') begin(); };
+    const tryBegin = () => {
+      if (this.guestIn || !guestAt || this.mode !== 'host') return;
+      const waited = Date.now() - guestAt;
+      if (guestReady && (net.transport === 'p2p' || waited > 4500)) begin();
+      else if (waited > 9000) begin();       // dự phòng: không kẹt lobby
+      else this.time.delayedCall(200, tryBegin);
+    };
+    net.onMessage = (m: any) => {
+      if (!m) return;
+      if (m.t === 'hello' && !guestAt) {
+        guestAt = Date.now();
+        this.netMsg = 'Bạn đã vào! Đang nối trực tiếp P2P…';
+        if (this.mode === 'host') this.draw();
+        tryBegin();
+      } else if (m.t === 'ready') { guestReady = true; tryBegin(); }
+    };
     net.onStatus = (s2) => { this.netMsg = s2; if (this.mode === 'host') this.draw(); };
     hostRoom(this.roomCode,
       () => { this.netMsg = 'Phòng đã sẵn sàng. Chờ bạn vào…'; if (this.mode === 'host') this.draw(); },
-      () => { this.netMsg = 'Bạn đã vào! Đang bắt đầu…';
-        if (this.mode === 'host') this.draw();
-        this.time.delayedCall(2500, begin); },  // dự phòng nếu mất hello
+      () => { if (!guestAt) { guestAt = Date.now(); tryBegin(); }
+        this.netMsg = 'Bạn đã vào! Đang nối trực tiếp P2P…';
+        if (this.mode === 'host') this.draw(); },  // dự phòng nếu mất hello
       (e) => { this.netErr = true; this.netMsg = '⚠ ' + e; if (this.mode === 'host') this.draw(); },
       (c) => { this.roomCode = c; this.netMsg = 'Mã trùng, đã đổi mã mới. Chờ bạn vào…';
         if (this.mode === 'host') this.draw(); });
@@ -143,7 +166,7 @@ export class MenuScene extends Phaser.Scene {
       }
     };
     joinRoom(this.joinCode,
-      () => { this.netMsg = 'Đã vào phòng! Chờ chủ phòng bắt đầu…';
+      () => { this.netMsg = 'Đã vào phòng! Đang nối trực tiếp, chờ đếm 3-2-1…';
         if (this.mode === 'join') this.draw(); },
       (e) => { this.netErr = true; this.netMsg = '⚠ ' + e;
         if (this.mode === 'join') this.draw(); },
@@ -190,7 +213,7 @@ export class MenuScene extends Phaser.Scene {
       this.txt(W / 2, 84, '🏠 PHÒNG CỦA BẠN', 36, '#ffd94d');
       this.txt(W / 2, 140, 'MÃ PHÒNG', 18, '#bfe8ff');
       this.txt(W / 2, 196, this.roomCode.split('').join(' '), 64, '#ffe27a');
-      this.txt(W / 2, 248, 'Gửi mã này (hoặc link mời) cho bạn. Bạn vào là game tự bắt đầu!', 16, '#eaf6ff');
+      this.txt(W / 2, 248, 'Gửi mã này (hoặc link mời) cho bạn. Hai máy sẵn sàng là đếm 3-2-1 vào trận cùng lúc!', 16, '#eaf6ff');
       this.txt(W / 2, 282, this.netMsg, 15, '#8cdcff').setWordWrapWidth(860);
       this.drawMenu(this.items(), 350, 56, 19);
     } else if (this.mode === 'join') {

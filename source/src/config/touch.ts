@@ -92,9 +92,18 @@ export function bindTouch(onFirstTouch: () => void) {
     dpadId = e.pointerId; dpadRect = dpad.getBoundingClientRect();
     try { dpad.setPointerCapture(e.pointerId); } catch { /* noop */ }
     move(e); });
-  dpad.addEventListener('pointermove', e => { if (e.pointerId === dpadId) move(e); });
+  // v5.6: lấy mẫu chạm mới nhất trong loạt coalesced events (Android
+  // Chrome/Samsung gom nhiều mẫu vào một sự kiện — lấy mẫu đầu là thêm
+  // trễ cảm ứng; iOS Safari không có API này thì dùng chính sự kiện).
+  const latest = (e: PointerEvent) => {
+    const evs = (e as any).getCoalescedEvents?.();
+    return evs && evs.length ? evs[evs.length - 1] : e;
+  };
+  dpad.addEventListener('pointermove', e => {
+    if (e.pointerId === dpadId) move(latest(e)); });
   addEventListener('pointermove', e => {
-    if (dpadId !== null && e.pointerId === dpadId) move(e); }, { passive: false });
+    if (dpadId !== null && e.pointerId === dpadId) move(latest(e));
+  }, { passive: false });
   const end = (e: PointerEvent) => { if (e.pointerId === dpadId) {
     dpadId = null; touch.x = 0; touch.y = 0; touch.rawX = 0; touch.rawY = 0;
     dpad.dataset.dir = ''; resetTouch(); } };

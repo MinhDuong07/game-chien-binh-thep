@@ -94,6 +94,11 @@ export class GameScene extends Phaser.Scene {
   // v5.5 dự đoán đạn khách: bấm bắn là thấy đạn + chớp đầu nòng ngay
   private predBullets: { img: Phaser.GameObjects.Image; vx: number;
     vy: number; until: number }[] = [];
+  // v5.6 đồng bộ bắt đầu: rào sẵn sàng ở màn giới thiệu + đếm 3-2-1 chung
+  private guestReadyStage = -1; private countdownUntil = 0;
+  private readySentAt = 0; private countdownStartAt = 0; private beginAt = 0; private countdownTxt: Phaser.GameObjects.Text | null = null;
+  private predVy = 0; private predGroundY = 0; private predJumping = false;
+  private predPrevJump = false;
   private predShootAt = 0; private predMuzzleUntil = 0;
   private lastInputJson = ''; private hudSig = ''; private hudAt = 0;
   private aliveCache: Player[] = []; private aliveCacheAt = -1;
@@ -123,6 +128,9 @@ export class GameScene extends Phaser.Scene {
     this.deadAt = [0, 0]; this.respawnBusy = [false, false]; this.lastMenuActAt = 0; this.ghostBoss = null; this.ghostCore = null;
     this.ghostE = []; this.ghostB = []; this.ghostEB = []; this.ghostPk = []; this.pendingDrops = [];
     this.predBullets = []; this.predShootAt = 0; this.predMuzzleUntil = 0;
+    this.guestReadyStage = -1; this.countdownUntil = 0; this.readySentAt = 0;
+    this.countdownTxt = null; this.predVy = 0; this.predJumping = false;
+    this.predPrevJump = false;
     this.built = buildStage(this.stage);
     this.topDown = this.built.mode === 'top';
     const theme = this.built.theme;
@@ -348,11 +356,18 @@ export class GameScene extends Phaser.Scene {
       this.physics.world.pause();
       for (const pl of this.players) if (pl.body) (pl.body as Phaser.Physics.Arcade.Body).enable = false;
       net.onMessage = (m: any) => {
+        if (m && m.t === 'act' && m.a === 'countdown') {
+          // đếm chung với chủ phòng, trừ nửa ping cho thời gian gói đi
+          this.countdownUntil = this.time.now + (m.ms ?? 2700) -
+            Math.min(90, (net.rtt || 0) / 2);
+          return;
+        }
         if (m && m.t === 'snap') {
           const now = performance.now();
           if (this.lastSnapAt) {
             const gap = now - this.lastSnapAt;
-            this.snapJitter += (Math.abs(gap - 50) - this.snapJitter) * .15;
+            const expect = net.transport === 'p2p' ? 20 : 45;
+            this.snapJitter += (Math.abs(gap - expect) - this.snapJitter) * .15;
           }
           this.lastSnapAt = now;
           m._eMap = new Map((m.enemies || []).map((e: any[]) => [e[7], e]));
@@ -1164,7 +1179,18 @@ export class GameScene extends Phaser.Scene {
       }
     }
     if (this.state === 'intro') {
-      if (time - this.introAt > 3600) this.beginPlay();
+      // đồng hồ scene chưa chạy lúc create (introAt=0): chốt mốc ở frame
+      // đầu, nếu không điều kiện chờ bị coi là quá hạn và trận bắt đầu ngay
+      if (!this.introAt) this.introAt = time;
+      if (this.netRole === 'host') {
+        // v5.6: chờ khách tải xong màn này rồi đếm 3-2-1 chung; quá 7 giây
+        // không thấy khách sẵn sàng mới tự bắt đầu (không kẹt màn giới thiệu)
+        if (this.countdownUntil) {
+          this.drawCountdown(time);
+          if (time >= this.countdownUntil) this.beginPlay();
+        } else if (this.guestReadyStage === this.stage) this.startCountdown();
+        else if (time - this.introAt > 7000) this.beginPlay();
+      } else if (time - this.introAt > 3600) this.beginPlay();
       this.emitHud(); return;
     }
     if (this.state !== 'play') { this.emitHud(); return; }
@@ -1706,8 +1732,11 @@ export class GameScene extends Phaser.Scene {
 
   private emitHud() {
     if (this.netRole === 'host' && this.time.now >= this.snapAt) {
-      // v5.4: 25Hz khi mạng tốt, giảm khi RTT cao (snapshot đã gọn hơn nhiều)
-      this.snapAt = this.time.now + (net.rtt > 300 ? 66 : net.rtt > 170 ? 50 : 40);
+      // v5.6: P2P ping thấp gửi 50Hz (gói gọn ~750B, kênh trực tiếp chịu
+      // tốt) cho hình khách bám sát host; MQTT giữ nhịp thích ứng cũ.
+      this.snapAt = this.time.now + (net.transport === 'p2p'
+        ? (net.rtt > 170 ? 33 : 20)
+        : net.rtt > 300 ? 66 : net.rtt > 170 ? 50 : 40);
       netSend(this.buildSnap());
     }
     const sig = this.run.players.map((pr, i) =>
@@ -1731,8 +1760,34 @@ export class GameScene extends Phaser.Scene {
   }
 
   // ---------------------------------------------------------- overlay / menu trong game
+  private startCountdown() {
+    if (this.countdownUntil || this.state !== 'intro') return;
+    this.countdownStartAt = this.time.now; this.countdownUntil = this.time.now + 2700;
+    netSend({ t: 'act', a: 'countdown', ms: 2700 });
+  }
+  private drawCountdown(time: number) {
+    if (!this.countdownUntil) return;
+    const left = this.countdownUntil - time;
+    const n = left > 0 ? Math.min(3, Math.ceil(left / 900)) : 0;
+    if (!this.countdownTxt) {
+      this.countdownTxt = this.add.text(W / 2, 250, '', {
+        fontFamily: 'Arial', fontSize: '110px', color: '#ffd94d',
+        fontStyle: 'bold' }).setOrigin(.5).setScrollFactor(0).setDepth(70)
+        .setShadow(4, 4, 'rgba(0,0,0,.7)', 0, true, true);
+      // bù zoom camera như overlay để số không bị thu nhỏ/lệch
+      const oz = this.zoom();
+      this.countdownTxt.setScale(1 / oz)
+        .setPosition(W / 2, H / 2 - 40 / oz);
+    }
+    const label = n > 0 ? String(n) : 'ĐI!';
+    if (this.countdownTxt.text !== label) {
+      this.countdownTxt.setText(label);
+      sfx(this, n > 0 ? 'hit' : 'pickup', .7);
+    }
+  }
   private beginPlay() {
     if (this.state !== 'intro') return;
+    this.beginAt = this.time.now; this.countdownUntil = 0; this.countdownTxt?.destroy(); this.countdownTxt = null;
     this.state = 'play'; this.overlayMenuY = 0; this.overlay.removeAll(true);
     document.body.classList.add('inplay');
     this.playAt = this.time.now;
@@ -1945,7 +2000,10 @@ export class GameScene extends Phaser.Scene {
   private hostAct(m: any) {
     if (!m || m.t !== 'act') return;
     if (m.a === 'pause') this.togglePause();
-    else if (m.a === 'begin') { if (this.time.now - this.introAt > 600) this.beginPlay(); }
+    else if (m.a === 'readyStage') {
+      if (typeof m.stage === 'number') this.guestReadyStage = m.stage;
+    }
+    else if (m.a === 'begin') { this.guestReadyStage = this.stage; }
     else if (m.a === 'up' || m.a === 'down') {
       const items = this.menuItems();
       this.menuSel = (this.menuSel + (m.a === 'up' ? -1 : 1) + items.length) % items.length;
@@ -1991,7 +2049,9 @@ export class GameScene extends Phaser.Scene {
         alpha: Math.round(pl.alpha * 20) / 20,
         weapon: pl.weapon, lv: pl.weaponLv, rapid: pl.rapid, hp: pl.hp,
         score: this.run.players[i].score, lives: this.run.players[i].lives,
-        barrier: this.time.now < pl.barrierUntil, td: pl.tdDir })),
+        barrier: this.time.now < pl.barrierUntil, td: pl.tdDir,
+        vy: Math.round(pl.body?.velocity.y ?? 0),
+        gr: !!(pl.body?.blocked.down || pl.externalGround) })),
       enemies: this.enemies.filter(e => e.active && near(e.x, e.y)).map(e =>
         [ETYPE_CODE[e.type] ?? 0, r(e.x), r(e.y), e.flipX ? 1 : 0,
          Number(e.frame.name) || 0, r(e.rotation * 50), e.letter || '',
@@ -2012,9 +2072,18 @@ export class GameScene extends Phaser.Scene {
       (inpNow.jump ? 32 : 0) | (inpNow.aimLock ? 64 : 0) |
       ((inpNow as any).proneDown ? 128 : 0);
     if (String(inpBits) !== this.lastInputJson || time >= this.inputAt) {
-      this.lastInputJson = String(inpBits); this.inputAt = time + 50;
+      this.lastInputJson = String(inpBits);
+      // P2P: nhịp tim phím 60Hz; MQTT giữ 20Hz tránh nghẽn broker
+      this.inputAt = time + (net.transport === 'p2p' ? 16 : 50);
       netSend({ t: 'input', inp: inpNow });
     }
+    // v5.6: báo chủ phòng đã tải xong màn giới thiệu (lặp tới khi đếm)
+    if (this.state === 'intro' && !this.countdownUntil &&
+        time >= this.readySentAt) {
+      this.readySentAt = time + 400;
+      netSend({ t: 'act', a: 'readyStage', stage: this.stage });
+    }
+    if (this.countdownUntil) this.drawCountdown(time);
     const latest = this.lastSnap;
     if (!latest) { return; }
     // v5.4 nội suy theo jitter thật + NGOẠI SUY khi gói chậm: bản cũ đệm
@@ -2024,7 +2093,11 @@ export class GameScene extends Phaser.Scene {
     let s = latest;
     const buf = this.snapBuf;
     if (buf.length >= 2 && latest.state === 'play') {
-      const delay = Math.min(170, Math.max(70, 65 + this.snapJitter * 1.6));
+      // v5.6: ping P2P thấp (28-43ms như video) đệm chỉ 30-45ms thay vì
+      // 70-170ms cũ — đệm thừa chính là delay cảm nhận dù ping đã thấp.
+      const delay = net.transport === 'p2p' && net.rtt < 70
+        ? Math.min(45, Math.max(30, 26 + this.snapJitter * .9))
+        : Math.min(170, Math.max(70, 65 + this.snapJitter * 1.6));
       const renderAt = performance.now() - delay;
       let a = buf[buf.length - 2], b = buf[buf.length - 1];
       if (renderAt <= buf[0].at) { a = b = buf[0]; }
@@ -2093,14 +2166,37 @@ export class GameScene extends Phaser.Scene {
         const m = this.topDown && dx && dy ? spd * .7071 : spd;
         if (!sp.prone) this.predX += dx * m * dt;
         if (this.topDown) this.predY += dy * m * dt;
-        else this.predY = sp.y;   // trục Y (nhảy/trọng lực) theo host
+        else {
+          // v5.6 dự đoán NHẢY tại chỗ: bấm nhảy là nhân vật khách bật lên
+          // ngay cùng khung hình, không chờ host xác nhận mới thấy nhảy.
+          if (sp.gr && !this.predJumping) this.predGroundY = sp.y;
+          if (myInp.jump && !this.predPrevJump && !this.predJumping &&
+              (sp.gr || Math.abs(this.predY - this.predGroundY) < 6)) {
+            this.predJumping = true;
+            this.predVy = myInp.up ? -1013 : (myInp.down && dx) ? -515 : -830;
+          }
+          if (!myInp.jump && this.predJumping && this.predVy < -280)
+            this.predVy *= .45;               // thả nhảy sớm = nhảy thấp
+          if (this.predJumping) {
+            this.predVy += 2400 * dt;
+            this.predY += this.predVy * dt;
+            if (this.predVy > 0 && this.predY >= this.predGroundY) {
+              this.predY = this.predGroundY; this.predJumping = false;
+              this.predVy = 0;
+            }
+          } else this.predY = sp.y;
+          this.predPrevJump = myInp.jump;
+        }
         const errX = sp.x - this.predX, errY = sp.y - this.predY;
-        if (Math.hypot(errX, errY) > 200) { this.predX = sp.x; this.predY = sp.y; }
-        else if (Math.hypot(errX, errY) > 14) {
-          // v5.5: hoà giải nhẹ (k cũ kéo ngược dự đoán, nhân vật khách ì
-          // như không đi dù cần đã kéo hết — video người chơi)
-          const k = 1 - Math.exp(-dt * 2.6);
-          this.predX += errX * k; if (this.topDown) this.predY += errY * k; }
+        if (Math.hypot(errX, errY) > 220) { this.predX = sp.x; this.predY = sp.y;
+          this.predJumping = false; }
+        else if (Math.abs(errX) > 8) {
+          // hoà giải rất nhẹ ở ping thấp: dự đoán đã gần đúng, kéo mạnh
+          // chỉ tạo rubber-band cảm nhận là delay.
+          const k = 1 - Math.exp(-dt * 1.8);
+          this.predX += errX * k; }
+        if (this.topDown && Math.abs(errY) > 8)
+          this.predY += errY * (1 - Math.exp(-dt * 1.8));
         p.x = this.predX; p.y = this.predY;
       } else {
         if (i === 1) this.predInit = false;
@@ -2239,6 +2335,8 @@ export class GameScene extends Phaser.Scene {
     if (s.state !== this.guestState) {
       this.guestState = s.state; this.state = s.state;
       if (s.state === 'play') { this.overlay.removeAll(true);
+        this.countdownUntil = 0; this.countdownTxt?.destroy();
+        this.countdownTxt = null;
         document.body.classList.add('playing', 'inplay'); }
       else if (s.state === 'intro') { document.body.classList.remove('inplay');
         this.showIntro(); }
@@ -2304,6 +2402,7 @@ export class GameScene extends Phaser.Scene {
   debugHyper(idx = 0) { this.fireHyper(this.players[idx]); }
   debugState() {
     return { state: this.state, stage: this.stage, topDown: this.topDown,
+      sync: { introAt: Math.round(this.introAt), countdownStartAt: Math.round(this.countdownStartAt), beginAt: Math.round(this.beginAt), guestReadyStage: this.guestReadyStage },
       coop: this.run.coop, online: this.netRole, playerCount: this.players.length, netConnected: net.connected, hyper: this.run.hyper,
       score: this.run.players[0].score, lives: this.run.players[0].lives,
       px: Math.round(this.player.x), py: Math.round(this.player.y),
