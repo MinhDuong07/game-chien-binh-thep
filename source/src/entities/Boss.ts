@@ -87,7 +87,7 @@ export class Boss extends Phaser.Physics.Arcade.Sprite {
     const cyc = Math.floor(this.t) % 360;
     // Mọi boss đều tiếp tục gọi quân (kể cả sau khi người chơi chết/hồi
     // sinh, như Super Contra): mỗi chu kỳ ~6s thêm 1 lính nếu chưa đủ 3.
-    if (crossed(320) && ctx.minions < 3)
+    if (crossed(320) && ctx.minions < 2)
       ctx.spawnMinion('runner', this.topDown ? this.x + (this.x < 480 ? 170 : -170) : Math.max(ctx.arenaX + 80, this.x - 300),
         this.topDown ? this.y + 190 : GY);
     const cx = this.core.x, cy = this.core.y;
@@ -99,37 +99,35 @@ export class Boss extends Phaser.Physics.Arcade.Sprite {
         if ([0,110,220,330].some(m=>crossed(m)) && !ctx.playerDead)
           for (let i = 0; i < 3; i++)
             this.scene.time.delayedCall(i * 170, () => {
-              if (this.active && !this.dead) fire(angToP, 285); });
-        if (crossed(200) && ctx.minions < 3) {
-          ctx.spawnMinion('runner', this.x - 130, this.topDown ? this.y + 180 : GY);
+              if (this.active && !this.dead) fire(angToP, 245); });
+        if (crossed(200) && ctx.minions < 2)
           ctx.spawnMinion('runner', Math.max(ctx.arenaX + 80, this.x - 260), this.topDown ? this.y + 180 : GY);
-        }
         break;
       case 1:
         /* shield do chu kỳ lõi chung ở trên */
-        if ([0,130,260].some(m=>crossed(m)) && !ctx.playerDead) fire(this.topDown ? angToP : angToP - Math.sign(Math.cos(angToP)) * .5, 370, this.topDown ? 0 : 540);
-        if (crossed(200) && !ctx.playerDead) for (let i = -1; i <= 1; i++) fire(angToP + i * .2, 330);
-        if (crossed(170) && ctx.minions < 3) ctx.spawnMinion(this.topDown ? 'tank' : 'drone', this.x - 220, this.topDown ? this.y + 200 : 300);
+        if ([0,130,260].some(m=>crossed(m)) && !ctx.playerDead) fire(this.topDown ? angToP : angToP - Math.sign(Math.cos(angToP)) * .5, 320, this.topDown ? 0 : 540);
+        if (crossed(200) && !ctx.playerDead) for (let i = -1; i <= 1; i++) fire(angToP + i * .2, 285);
+        if (crossed(170) && ctx.minions < 2) ctx.spawnMinion(this.topDown ? 'tank' : 'drone', this.x - 220, this.topDown ? this.y + 200 : 300);
         break;
       case 2:
         if ([0,120,240].some(m=>crossed(m)))
           this.warnings.push({ x: Phaser.Math.Clamp(
             ctx.playerX + (Math.random() * 160 - 80), ctx.arenaX + 50, ctx.arenaX + 850), t: 0 });
         if (crossed(240) && !ctx.playerDead)
-          for (let i = -2; i <= 2; i++) fire(angToP + i * .18, 275);
+          for (let i = -2; i <= 2; i++) fire(angToP + i * .18, 240);
         break;
       case 3:
         if (crossed(60)) this.beam = { low: Math.random() < .5, t: 0 };
         if ([90,240].some(m=>crossed(m)) && !ctx.playerDead)
-          for (let i = -1; i <= 1; i++) fire(angToP + i * .22, 310);
+          for (let i = -1; i <= 1; i++) fire(angToP + i * .22, 270);
         break;
       case 4:
         if ([0,46,92,138,184,230,276,322].some(m=>crossed(m))) {
           const base = this.t * .045;
-          for (let i = 0; i < 6; i++) fire(base + i * Math.PI / 3, 195);
+          for (let i = 0; i < 6; i++) fire(base + i * Math.PI / 3, 175);
         }
-        if ([75,225].some(m=>crossed(m)) && !ctx.playerDead) fire(angToP, 335);
-        if (crossed(260) && ctx.minions < 3) ctx.spawnMinion('hopper', Math.max(ctx.arenaX + 80, this.x - 280), this.topDown ? this.y + 180 : GY);
+        if ([75,225].some(m=>crossed(m)) && !ctx.playerDead) fire(angToP, 290);
+        if (crossed(260) && ctx.minions < 2) ctx.spawnMinion('hopper', Math.max(ctx.arenaX + 80, this.x - 280), this.topDown ? this.y + 180 : GY);
         break;
     }
     // đá rơi

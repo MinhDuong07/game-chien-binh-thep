@@ -1588,7 +1588,7 @@ export class GameScene extends Phaser.Scene {
       }
       // dòng địch liên tục từ mép trên (Super C top-down không bao giờ trống)
       if (!this.bossSpawned && time >= this.runnerAt && alive < maxAlive && minY > 900) {
-        this.runnerAt = time + (this.stage === 5 ? 2400 : 2800) *
+        this.runnerAt = time + (this.stage === 5 ? 3100 : 3600) *
           (save.difficulty === 0 ? 1.35 : save.difficulty === 2 ? .75 : 1) /
           (this.run.coop ? 1.3 : 1);
         const xs = [140, 480, 820][Math.floor(Math.random() * 3)] + (Math.random() * 80 - 40);
@@ -1631,7 +1631,7 @@ export class GameScene extends Phaser.Scene {
       if (!this.bossSpawned && maxX > this.built.arenaX + 110) this.spawnBoss();
       // lính chạy tràn từ hai mép màn hình liên tục (kiểu Contra)
       if (!this.bossSpawned && time >= this.runnerAt && alive < maxAlive) {
-        const base = [2400, 0, 2100, 2300, 2000, 0, 1800, 1700][this.stage] || 2200;
+        const base = [3100, 0, 2700, 3000, 2600, 0, 2350, 2200][this.stage] || 2200;
         this.runnerAt = time + base *
           (save.difficulty === 0 ? 1.35 : save.difficulty === 2 ? .75 : 1) *
           (earlyRamp ? 1.6 : 1) / (this.run.coop ? 1.3 : 1);
@@ -1643,7 +1643,7 @@ export class GameScene extends Phaser.Scene {
           : this.stage === 6 ? (r < .5 ? 'runner' : r < .8 ? 'shooter' : 'hopper')
           : this.stage >= 2 && r > .7 ? 'shooter' : 'runner';
         this.spawnEnemy(kind, sx, sy);
-        if (this.stage >= 4 && Math.random() < .3 && alive + 1 < maxAlive)
+        if (this.stage >= 5 && Math.random() < .15 && alive + 1 < maxAlive)
           this.spawnEnemy(kind, sx + (fromLeft ? -70 : 70), sy);
       }
       this.updateTraps(time);

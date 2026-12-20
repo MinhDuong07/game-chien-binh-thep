@@ -1,5 +1,5 @@
-/* Chiến Binh Thép v6.1 — network-first + precache vỏ, mất mạng vẫn chơi */
-const CACHE = 'chien-binh-thep-v61';
+/* Chiến Binh Thép v6.2 — network-first + precache vỏ, mất mạng vẫn chơi */
+const CACHE = 'chien-binh-thep-v62';
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE)
     .then(c => c.addAll(['./', './index.html', './manifest.webmanifest']))

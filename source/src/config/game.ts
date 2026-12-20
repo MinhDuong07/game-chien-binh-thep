@@ -1,5 +1,5 @@
 export const W = 960, H = 540, GY = 470;
-export const VERSION = 'v6.1 · Phaser Engine';
+export const VERSION = 'v6.2 · Phaser Engine';
 /** Zoom camera ra xa: thấy nhiều sân hơn, nhân vật nhỏ tương đối như ảnh tham chiếu */
 export const CAM_ZOOM = .78, CAM_ZOOM_TD = .86;
 
@@ -8,9 +8,9 @@ export interface Diff { name: string; hp: number; lives: number; enemyFire: numb
 export const DIFFS: Diff[] = [
   { name: 'Dễ', hp: 3, lives: 4, enemyFire: 1.5, enemySpeed: .85, maxAlive: 7,
     desc: '3 tim, REST 04, địch bắn chậm' },
-  { name: 'Thường', hp: 1, lives: 2, enemyFire: 1, enemySpeed: 1, maxAlive: 10,
-    desc: 'Kinh điển: 1 phát trúng là mất mạng' },
-  { name: 'Khó', hp: 1, lives: 2, enemyFire: .65, enemySpeed: 1.2, maxAlive: 13,
+  { name: 'Thường', hp: 1, lives: 3, enemyFire: 1.25, enemySpeed: .92, maxAlive: 8,
+    desc: 'REST 03, địch thưa và bắn chậm hơn' },
+  { name: 'Khó', hp: 1, lives: 2, enemyFire: .75, enemySpeed: 1.12, maxAlive: 11,
     desc: 'Địch nhanh, đông và bắn dày' },
 ];
 
@@ -38,14 +38,14 @@ export const WEAPONS: Record<string, Weapon> = {
 
 /** Boss v3: thân nhận sát thương, điểm yếu chí mạng x3. pattern = kiểu đòn. */
 export const BOSSES = [
-  { tex: 'boss_s1', w: 340, h: 240, hp: 70, pattern: 0, tint: 0xffffff, scale: 1 },
-  { tex: 'boss_s2', w: 320, h: 260, hp: 100, pattern: 1, tint: 0xffffff, scale: 1 },
-  { tex: 'boss_s3', w: 320, h: 340, hp: 92, pattern: 0, tint: 0xffffff, scale: 1 },
-  { tex: 'boss_s4', w: 300, h: 340, hp: 118, pattern: 2, tint: 0xffffff, scale: 1 },
-  { tex: 'boss_s5', w: 340, h: 300, hp: 134, pattern: 3, tint: 0xffffff, scale: 1 },
-  { tex: 'boss_s6', w: 340, h: 300, hp: 156, pattern: 4, tint: 0xffffff, scale: 1 },
-  { tex: 'boss_s7', w: 300, h: 340, hp: 172, pattern: 4, tint: 0xffffff, scale: 1 },
-  { tex: 'boss_s8', w: 320, h: 360, hp: 208, pattern: 4, tint: 0xffffff, scale: 1 },
+  { tex: 'boss_s1', w: 340, h: 240, hp: 53, pattern: 0, tint: 0xffffff, scale: 1 },
+  { tex: 'boss_s2', w: 320, h: 260, hp: 75, pattern: 1, tint: 0xffffff, scale: 1 },
+  { tex: 'boss_s3', w: 320, h: 340, hp: 69, pattern: 0, tint: 0xffffff, scale: 1 },
+  { tex: 'boss_s4', w: 300, h: 340, hp: 89, pattern: 2, tint: 0xffffff, scale: 1 },
+  { tex: 'boss_s5', w: 340, h: 300, hp: 101, pattern: 3, tint: 0xffffff, scale: 1 },
+  { tex: 'boss_s6', w: 340, h: 300, hp: 117, pattern: 4, tint: 0xffffff, scale: 1 },
+  { tex: 'boss_s7', w: 300, h: 340, hp: 129, pattern: 4, tint: 0xffffff, scale: 1 },
+  { tex: 'boss_s8', w: 320, h: 360, hp: 156, pattern: 4, tint: 0xffffff, scale: 1 },
 ];
 
 export const ESTATS: Record<string, { hp: number; score: number }> = {
@@ -346,7 +346,7 @@ function buildTopDown(idx: number): BuiltStage {
   doorY.forEach((y, i) => {
     const dx = alien ? (i ? 700 : 260) : 480;
     wall(70, y, dx - 98); wall(dx + 28, y, 890 - dx - 28);
-    obstacles.push({ x: dx - 28, y, w: 56, h: 56, kind: 'crate', hp: alien ? 14 : 10 });
+    obstacles.push({ x: dx - 28, y, w: 56, h: 56, kind: 'crate', hp: alien ? 10 : 7 });
   });
   wall(70, 620, 240); wall(650, 620, 240);            // cổng vào sân boss
   crate(250, len-480);                                // thùng giữa đường đầu màn
