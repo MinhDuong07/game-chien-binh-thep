@@ -13,6 +13,13 @@ import { UIScene } from './scenes/UIScene';
 applyTouchSize();
 bindTouch(() => { /* mở khóa âm thanh qua Phaser khi chạm đầu tiên */ });
 bindInstall();
+// v5.9 iOS: đã cài vào Màn hình chính (standalone) là toàn màn hình thật,
+// ẩn nút ⛶ thừa; trong tab Safari không có API fullscreen nên nút này
+// hiện hướng dẫn Thêm vào Màn hình chính (toggleFullscreen xử lý).
+if (matchMedia('(display-mode: standalone)').matches ||
+    matchMedia('(display-mode: fullscreen)').matches ||
+    (navigator as unknown as { standalone?: boolean }).standalone)
+  document.getElementById('btnFull')?.style.setProperty('display', 'none');
 
 const game = new Phaser.Game({
   type: Phaser.AUTO,
@@ -95,5 +102,5 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   scene: () => game.scene.getScene('Game') as GameScene,
   menu: () => game.scene.getScene('Menu'),
   toast, net, layoutControls, toggleFullscreen, doInstall, installState,
-  quality: () => ({ low: qual.low, fps: qual.fps }),
+  quality: () => ({ low: qual.low, tier: qual.tier, fx: qual.fx, fps: qual.fps }),
 };

@@ -69,6 +69,17 @@ export class GameScene extends Phaser.Scene {
   private hyperFlash!: Phaser.GameObjects.Rectangle;
   private barrierGfx!: Phaser.GameObjects.Graphics;
   private burstFx!: Phaser.GameObjects.Particles.ParticleEmitter;
+  // v5.9 VFX pooled: tia lửa cộng sáng, khói, vỏ đạn, nước bắn — emitter
+  // dùng lại (maxParticles chặn trần), sprite nổ/chữ bay qua pool, không
+  // tạo/hủy object mỗi lần bắn/trúng (GC giật trên máy yếu).
+  private sparkFx!: Phaser.GameObjects.Particles.ParticleEmitter;
+  private smokeFx!: Phaser.GameObjects.Particles.ParticleEmitter;
+  private shellFx!: Phaser.GameObjects.Particles.ParticleEmitter;
+  private splashFx!: Phaser.GameObjects.Particles.ParticleEmitter;
+  private boomPool: Phaser.GameObjects.Sprite[] = [];
+  private ringPool: Phaser.GameObjects.Image[] = [];
+  private floatPool: Phaser.GameObjects.Text[] = [];
+  private guestPrevE = new Map<number, [number, number]>();
   netRole: 'host' | 'guest' | null = null;
   private snapAt = 0; private inputAt = 0; private lastSnap: any = null;
   private ghostE: Phaser.GameObjects.Image[] = [];
@@ -128,6 +139,7 @@ export class GameScene extends Phaser.Scene {
     this.deadAt = [0, 0]; this.respawnBusy = [false, false]; this.lastMenuActAt = 0; this.ghostBoss = null; this.ghostCore = null;
     this.ghostE = []; this.ghostB = []; this.ghostEB = []; this.ghostPk = []; this.pendingDrops = [];
     this.predBullets = []; this.predShootAt = 0; this.predMuzzleUntil = 0;
+    this.boomPool = []; this.ringPool = []; this.floatPool = []; this.guestPrevE.clear();
     this.guestReadyStage = -1; this.countdownUntil = 0; this.readySentAt = 0;
     this.countdownTxt = null; this.predVy = 0; this.predJumping = false;
     this.predPrevJump = false;
@@ -293,7 +305,7 @@ export class GameScene extends Phaser.Scene {
     this.physics.add.overlap(this.ebullets, this.solids, (a: any, b: any) => {
       const bl = [a, b].find(o => o.texture &&
         (o.texture.key === 'ebullet' || o.texture.key === 'rock'));
-      bl?.destroy();
+      bl?.disableBody(true, true);
     });
     this.physics.add.overlap(this.bullets, this.sensors.map(s => s.img),
       (a: any, b: any) => { const bl = this.asBullet(a, b);
@@ -322,7 +334,25 @@ export class GameScene extends Phaser.Scene {
     this.applyQuality();
     this.burstFx = this.add.particles(0, 0, 'dot', {
       speed: { min: 40, max: 260 }, lifespan: { min: 220, max: 620 },
-      scale: { start: 1.5, end: 0 }, emitting: false }).setDepth(30);
+      scale: { start: 1.5, end: 0 }, emitting: false, maxAliveParticles: 240 }).setDepth(30);
+    this.sparkFx = this.add.particles(0, 0, 'dot', {
+      speed: { min: 120, max: 430 }, lifespan: { min: 90, max: 300 },
+      scale: { start: 1.1, end: 0 }, gravityY: 700, emitting: false,
+      maxAliveParticles: 200, blendMode: 'ADD' }).setDepth(31);
+    this.smokeFx = this.add.particles(0, 0, 'dot', {
+      speed: { min: 18, max: 80 }, lifespan: { min: 420, max: 950 },
+      scale: { start: 2.2, end: 4.6 }, alpha: { start: .34, end: 0 },
+      emitting: false, maxAliveParticles: 90 }).setDepth(29);
+    this.shellFx = this.add.particles(0, 0, 'dot', {
+      speedX: { min: -70, max: 70 }, speedY: { min: -190, max: -90 },
+      lifespan: { min: 380, max: 640 }, scale: { start: .55, end: .55 },
+      gravityY: 1500, tint: 0xffd94d, emitting: false,
+      maxAliveParticles: 60 }).setDepth(25);
+    this.splashFx = this.add.particles(0, 0, 'dot', {
+      speedX: { min: -150, max: 150 }, speedY: { min: -360, max: -130 },
+      lifespan: { min: 300, max: 680 }, scale: { start: 1.25, end: .2 },
+      gravityY: 1100, tint: [0x7fd0f2, 0xcdf2ff, 0x3d9fd8], emitting: false,
+      maxAliveParticles: 120 }).setDepth(28);
     this.ambient();
 
     const kb = this.input.keyboard!;
@@ -459,14 +489,22 @@ export class GameScene extends Phaser.Scene {
 
   /** áp mức chất lượng: thấp = tắt lớp nền giữa, hạt môi trường, rung màn hình */
   private applyQuality() {
-    if (!this.topDown && this.mid && this.mid !== this.far)
-      this.mid.setVisible(!qual.low);
-    if (this.ambientFx) { if (qual.low) this.ambientFx.stop(); else this.ambientFx.start(); }
+    // tier 0: tắt lớp nền giữa + hạt môi trường; tier 1: nền giữa mờ,
+    // hạt thưa; tier 2: đầy đủ. Đổi tier không đụng luật chơi.
+    if (!this.topDown && this.mid && this.mid !== this.far) {
+      this.mid.setVisible(qual.tier > 0);
+      this.mid.setAlpha(qual.tier === 1 ? .34 : .48);
+    }
+    if (this.ambientFx) {
+      if (qual.tier === 0) this.ambientFx.stop();
+      else { this.ambientFx.start();
+        this.ambientFx.frequency = qual.tier === 1 ? 260 : 130; }
+    }
   }
   private shake(ms: number, amt: number) {
     // BUG v4.3: hàm này từng tự gọi chính nó -> đệ quy vô hạn, game đơ cứng
     // ngay khi trúng đạn (video người chơi). Phải gọi camera.shake.
-    if (!qual.low) this.cameras.main.shake(ms, amt);
+    if (qual.tier > 0) this.cameras.main.shake(ms, amt * (qual.tier === 1 ? .6 : 1));
   }
   private ambient() {
     const conf: Record<number, object> = {
@@ -481,7 +519,8 @@ export class GameScene extends Phaser.Scene {
       x: { min: 0, max: W }, lifespan: 5200, quantity: 1, frequency: 130,
       scale: { min: .5, max: 1.1 }, alpha: { start: .8, end: .15 }, ...c,
     }).setScrollFactor(0).setDepth(26);
-    if (qual.low) this.ambientFx.stop();
+    if (qual.tier === 0) this.ambientFx.stop();
+    else if (qual.tier === 1) this.ambientFx.frequency = 260;
   }
 
   private onewayCheck(obj: Phaser.Physics.Arcade.Sprite,
@@ -586,11 +625,15 @@ export class GameScene extends Phaser.Scene {
       else if (p.weapon === 'F' && lv2) b.setScale(1.8);     // cầu lửa to hơn
       else b.setScale(1);
       (b.body as Phaser.Physics.Arcade.Body).setAllowGravity(false);
+      // tái dùng Set hitIds của viên đạn pool (không cấp phát mỗi phát)
+      const hitIds = (b.getData('hitIds') as Set<number>) ?? new Set<number>();
+      hitIds.clear();
       b.setData({ dmg, kind: p.weapon || 'N', pierce: p.weapon === 'L',
         owner: p.idx,
         vx: Math.cos(ang) * w.speed * (p.rapid ? 1.35 : 1),
         vy: Math.sin(ang) * w.speed * (p.rapid ? 1.35 : 1),
-        bx: m.x, by: m.y, born: this.time.now, hitIds: new Set<number>(), bossHit: false });
+        bx: m.x, by: m.y, born: this.time.now, hitIds, bossHit: false,
+        px: m.x, py: m.y });
       const spd = w.speed * (p.rapid ? 1.35 : 1);   // R: đạn bay nhanh hơn
       b.setVelocity(Math.cos(ang) * spd, Math.sin(ang) * spd);
       const bs = p.weapon === 'F' ? (lv2 ? 34 : 22) : p.weapon === 'L' && lv2 ? 22 : 12;
@@ -601,6 +644,12 @@ export class GameScene extends Phaser.Scene {
       for (let i = -n; i <= n; i++) mk(m.ang + i * .16);
     } else mk(m.ang);
     sfx(this, w.sfx, .55);
+    // vỏ đạn văng + khói đầu nòng nhẹ (tier thấp bỏ qua)
+    if (qual.tier > 0 && p.weapon !== 'L' && p.weapon !== 'F') {
+      this.shellFx.explode(1, m.x - Math.cos(m.ang) * 16, m.y - 6);
+      if (qual.tier === 2) { this.smokeFx.setParticleTint(0xd8dee6);
+        this.smokeFx.explode(1, m.x, m.y); }
+    }
   }
   /** Bom hyper shell (màn trên xuống): xóa địch trên màn, boss mất máu lớn. */
   private fireHyper(p: Player) {
@@ -617,12 +666,13 @@ export class GameScene extends Phaser.Scene {
       if (e.active && e.y > cam.scrollY - 60 && e.y < cam.scrollY + H + 60)
         this.killEnemy(e, p.idx);
     }
-    this.ebullets.children.each(c => { c.destroy(); return true; });
+    this.ebullets.children.each(c => { (c as Phaser.Physics.Arcade.Sprite).disableBody(true, true); return true; });
     if (this.boss && !this.boss.dead && !this.boss.shield) {
       this.boss.hp -= 14; this.boss.flashHit(true);
       this.floater(this.boss.x, this.boss.y - 90, 'HYPER -14', '#8cdcff', 24);
       if (this.boss.hp <= 0) this.killBoss(p.idx);
     }
+    this.ringFx(p.x, p.y, 0x8cdcff, true);
     this.showMsg('💣 HYPER SHELL!');
   }
   private asBullet(a: any, b?: any) {
@@ -641,6 +691,7 @@ export class GameScene extends Phaser.Scene {
     (b.body as Phaser.Physics.Arcade.Body).setAllowGravity(grav > 0);
     b.setGravityY(grav);
     b.setVelocity(Math.cos(ang) * speed, Math.sin(ang) * speed);
+    b.setData({ px: x, py: y });
     b.body!.setCircle(rock ? 11 : 6);
     sfx(this, 'eshoot', .3);
   }
@@ -657,27 +708,69 @@ export class GameScene extends Phaser.Scene {
     if (pr.score > save.high) save.high = pr.score;
   }
   private showMsg(s: string) { this.msg = s; this.msgUntil = this.time.now + 2500; }
+  private fxN(n: number) { return Math.max(1, Math.round(n * qual.fx)); }
   private floater(x: number, y: number, s: string, color: string, size: number) {
-    if (qual.low && size <= 15) return;
-    const t = this.add.text(x, y, s, { fontFamily: 'Arial', fontSize: size + 'px',
-      color, fontStyle: 'bold' }).setOrigin(.5).setDepth(40)
-      .setShadow(2, 2, 'rgba(0,0,0,.6)', 0, true, true);
+    if (qual.tier === 0 && size <= 15) return;
+    let t = this.floatPool.find(v => !v.visible);
+    if (!t) {
+      if (this.floatPool.length >= 14) return;
+      t = this.add.text(0, 0, '', { fontFamily: 'Arial', fontSize: '15px',
+        color: '#fff', fontStyle: 'bold' }).setOrigin(.5).setDepth(40)
+        .setShadow(2, 2, 'rgba(0,0,0,.6)', 0, true, true);
+      this.floatPool.push(t);
+    }
+    this.tweens.killTweensOf(t);
+    t.setText(s).setColor(color).setFontSize(size)
+      .setPosition(x, y).setAlpha(1).setVisible(true);
     this.tweens.add({ targets: t, y: y - 44, alpha: 0, duration: 750,
-      onComplete: () => t.destroy() });
+      onComplete: () => t!.setVisible(false) });
   }
   private burst(x: number, y: number, tint: number, n = 14) {
     this.burstFx.setParticleTint(tint);
-    this.burstFx.explode(qual.low ? Math.max(2, n >> 2) : n, x, y);
+    this.burstFx.explode(this.fxN(n), x, y);
+  }
+  /** tia lửa trúng đạn (cộng sáng) */
+  private sparks(x: number, y: number, tint = 0xffe9a8, n = 7) {
+    this.sparkFx.setParticleTint(tint);
+    this.sparkFx.explode(this.fxN(n), x, y);
   }
   private dust(x: number, y: number) {
-    if (qual.low) return;
-    this.burstFx.setParticleTint(0xe6dcbe); this.burstFx.explode(7, x, y - 3);
+    if (qual.tier === 0) return;
+    this.smokeFx.setParticleTint(0xe6dcbe);
+    this.smokeFx.explode(this.fxN(5), x, y - 4);
+  }
+  /** vòng sáng lan khi nhặt vật phẩm / nổ lớn (sprite pool) */
+  private ringFx(x: number, y: number, tint = 0xffd94d, big = false) {
+    if (qual.tier === 0 && !big) return;
+    let r = this.ringPool.find(v => !v.visible);
+    if (!r) {
+      if (this.ringPool.length >= 8) return;
+      r = this.add.image(0, 0, 'dot').setDepth(31).setBlendMode('ADD');
+      this.ringPool.push(r);
+    }
+    this.tweens.killTweensOf(r);
+    r.setPosition(x, y).setTint(tint).setAlpha(.75)
+      .setScale(big ? 3 : 1.6).setVisible(true);
+    this.tweens.add({ targets: r, scale: big ? 17 : 8, alpha: 0,
+      duration: big ? 460 : 340, ease: 'Cubic.easeOut',
+      onComplete: () => r!.setVisible(false) });
   }
   private explodeAt(x: number, y: number, big = false) {
-    const e = this.add.sprite(x, y, 'explosion', 0).setDepth(32)
-      .setScale(big ? 2.1 : 1.15);
-    e.play('explode'); e.once('animationcomplete', () => e.destroy());
+    let e = this.boomPool.find(v => !v.visible);
+    if (!e) {
+      if (this.boomPool.length < 10) {
+        e = this.add.sprite(0, 0, 'explosion', 0).setDepth(32);
+        e.on('animationcomplete', () => e!.setVisible(false));
+        this.boomPool.push(e);
+      }
+    }
+    if (e) e.setPosition(x, y).setScale(big ? 2.1 : 1.15)
+      .setVisible(true).play('explode');
     this.burst(x, y, 0xff9a3d, big ? 30 : 15);
+    this.sparks(x, y, 0xffc46b, big ? 18 : 9);
+    this.smokeFx.setParticleTint(0x8a8f96);
+    this.smokeFx.explode(this.fxN(big ? 12 : 6), x, y - 6);
+    if (big) this.ringFx(x, y, 0xffb03d, true);
   }
 
   // ---------------------------------------------------------- sinh địch / vật phẩm
@@ -750,7 +843,8 @@ export class GameScene extends Phaser.Scene {
       p.weapon = letter; p.weaponLv = 1;
       this.showMsg(letter + ' · ' + (WEAPONS[letter]?.name ?? 'VŨ KHÍ').toUpperCase() + '!');
     }
-    this.burst(pk.x, pk.y, 0xffd94d, 16);
+    this.burst(pk.x, pk.y, 0xffd94d, 16); this.ringFx(pk.x, pk.y);
+    this.sparks(pk.x, pk.y, 0xffd94d, 10);
   }
   private fireSplit(b: Phaser.Physics.Arcade.Sprite) {
     if (b.getData('kind') !== 'F') return;
@@ -764,7 +858,7 @@ export class GameScene extends Phaser.Scene {
       (f.body as Phaser.Physics.Arcade.Body).setAllowGravity(false);
       f.setData({ dmg: lv2 ? 2 : 1, kind: 'f', pierce: false,
         owner: b.getData('owner'), vx: Math.cos(ang) * 330, vy: Math.sin(ang) * 330,
-        bx: b.x, by: b.y, born: this.time.now, hitIds: new Set<number>(), bossHit: false });
+        bx: b.x, by: b.y, born: this.time.now, hitIds: (f.getData('hitIds') as Set<number>) ?? new Set<number>(), bossHit: false });
       f.setVelocity(Math.cos(ang) * 330, Math.sin(ang) * 330);
       f.body!.setSize(14, 14);
     }
@@ -777,7 +871,7 @@ export class GameScene extends Phaser.Scene {
     if (!b.active || !img.active) return;
     const hp = (img.getData('hp') as number) - (b.getData('dmg') as number);
     img.setData('hp', hp);
-    sfx(this, 'hit', .45); this.burst(b.x, b.y, 0xc9a06a, 7); this.fireSplit(b);
+    sfx(this, 'hit', .45); this.sparks(b.x, b.y, 0xffd9a0, 6); this.burst(b.x, b.y, 0xc9a06a, 5); this.fireSplit(b);
     this.killBullet(b);
     if (hp <= 0) {   // thùng vỡ tung, mở đường đạn
       const c = img.getCenter();
@@ -813,7 +907,7 @@ export class GameScene extends Phaser.Scene {
     hitIds.add(e as unknown as number);
     e.hp -= b.getData('dmg') as number; this.fireSplit(b);
     e.flashHit(); sfx(this, 'hit', .45);
-    this.burst(b.x, b.y, 0xfff2cc, 5);
+    this.sparks(b.x, b.y, 0xfff2cc, 7);
     this.killBullet(b);
     if (e.hp <= 0) this.killEnemy(e, b.getData('owner') ?? 0);
   }
@@ -871,7 +965,8 @@ export class GameScene extends Phaser.Scene {
     this.fireSplit(b);
     boss.hp -= dmg; boss.flashHit(crit);
     sfx(this, 'hit', crit ? .8 : .5);
-    this.burst(b.x, b.y, crit ? 0xffe27a : 0xffd9a0, crit ? 14 : 7);
+    this.sparks(b.x, b.y, crit ? 0xffe27a : 0xffd9a0, crit ? 14 : 7);
+    if (crit) this.ringFx(b.x, b.y, 0xffe27a);
     this.floater(b.x, b.y - 18, crit ? 'CHÍ MẠNG -' + dmg : '-' + dmg,
       crit ? '#ffe27a' : '#ffd9a0', crit ? 20 : 15);
     this.killBullet(b);
@@ -883,14 +978,14 @@ export class GameScene extends Phaser.Scene {
     for (const pr of this.run.players) pr.lives++;   // qua boss: +1 mạng
     this.showMsg('HẠ TRÙM! +1 MẠNG');
     this.addScore(5000, boss.x, boss.y - (this.topDown ? 120 : 300), idx);
-    this.shake(520, .012);
+    this.shake(520, .012); this.ringFx(boss.x, boss.y - 60, 0xffb03d, true);
     for (let i = 0; i < 7; i++)
       this.time.delayedCall(i * 170, () => {
         this.explodeAt(boss.x + (Math.random() - .5) * 150,
           boss.y - (this.topDown ? 60 : 40) - Math.random() * (this.topDown ? 120 : 220), true);
         sfx(this, 'boom_big', .9);
       });
-    this.ebullets.children.each(c => { c.destroy(); return true; });
+    this.ebullets.children.each(c => { (c as Phaser.Physics.Arcade.Sprite).disableBody(true, true); return true; });
     [...this.enemies].forEach(e => this.killEnemy(e, idx));
     this.clearAt = this.time.now + 2800;
     save.unlocked = Math.max(save.unlocked, Math.min(8, this.stage + 2)); save.v3 = true;
@@ -1113,7 +1208,7 @@ export class GameScene extends Phaser.Scene {
       // Hồi sinh chỉ xóa ĐẠN địch cho công bằng (+ bất tử 3s ở trên):
       // địch còn sống, điểm sinh cố định và quân boss giữ nguyên như
       // Super Contra — không dọn sạch sân sau mỗi lần chết.
-      this.ebullets.children.each(c => { c.destroy(); return true; });
+      this.ebullets.children.each(c => { (c as Phaser.Physics.Arcade.Sprite).disableBody(true, true); return true; });
 
     } else if (this.players.every(p => p.dead)) {
       this.state = 'gameover'; this.menuSel = 0;
@@ -1266,11 +1361,11 @@ export class GameScene extends Phaser.Scene {
     if (qual.update(delta, time)) this.applyQuality();
     if (this.netRole === 'guest') { this.guestUpdate(time); return; }
     const cam = this.cameras.main;
-    if (!qual.low || (this.frameNo & 1) === 0) {
+    if (qual.tier === 2 || (this.frameNo & 1) === 0) {
       for (const ws of this.waterSprites) ws.tilePositionX += delta * .045;
       if (!this.topDown) {
         this.far.tilePositionX = cam.scrollX * .18;
-        if (!qual.low) this.mid.tilePositionX = cam.scrollX * .45;
+        if (qual.tier > 0) this.mid.tilePositionX = cam.scrollX * .45;
       }
     }
     if (this.state === 'intro') {
@@ -1314,7 +1409,7 @@ export class GameScene extends Phaser.Scene {
     }
     // Luật 2P kiểu Super C: hai khẩu súng -> địch dày hơn ~30%
     const cap2p = this.run.coop ? Math.ceil(diff.maxAlive * 1.3) : diff.maxAlive;
-    const maxAlive = qual.low ? Math.max(5, cap2p - 3) : cap2p;
+    const maxAlive = qual.tier === 0 ? Math.max(5, cap2p - 3) : cap2p; // tier1 không đổi mật độ địch
     const earlyRamp = time - this.playAt < 10000;
 
     // ---- người chơi (1P/2P) ----
@@ -1350,7 +1445,7 @@ export class GameScene extends Phaser.Scene {
               (b.body as Phaser.Physics.Arcade.Body).setAllowGravity(false);
               b.setData({ dmg: 14, kind: 'F', pierce: false, owner: p.idx,
                 vx: Math.cos(m.ang) * 460, vy: Math.sin(m.ang) * 460,
-                bx: m.x, by: m.y, born: time, hitIds: new Set<number>(), bossHit: false });
+                bx: m.x, by: m.y, born: time, hitIds: (b.getData('hitIds') as Set<number>) ?? new Set<number>(), bossHit: false });
               b.setVelocity(Math.cos(m.ang) * 460, Math.sin(m.ang) * 460);
               b.body!.setSize(44, 44);
               p.muzzleUntil = time + 80;
@@ -1398,7 +1493,8 @@ export class GameScene extends Phaser.Scene {
         if (p.y > fallLimit) this.killPlayer(p, true);
         if (!p.dead && p.y > 522 && this.built.waters.some(wz =>
             p.x > wz.x && p.x < wz.x + wz.w)) {
-          this.burst(p.x, 508, 0x7fd0f2, 26);
+          this.splashFx.explode(this.fxN(30), p.x, 506);
+          this.ringFx(p.x, 506, 0x7fd0f2);
           this.killPlayer(p, true);
         }
         if (Math.abs(p.body!.velocity.x) > 230 &&
@@ -1409,13 +1505,14 @@ export class GameScene extends Phaser.Scene {
       this.prevJumpBtn[i] = inp.jump;
     });
     const lead = this.alivePlayers()[0] ?? this.player;
-    const maxX = Math.max(...this.players.map(p => p.x));
-    const minY = Math.min(...this.alivePlayers().map(p => p.y), 1e9);
+    let maxX = -1e9, minY = 1e9;
+    for (const p of this.players) if (p.x > maxX) maxX = p.x;
+    for (const p of this.alivePlayers()) if (p.y < minY) minY = p.y;
 
     // ---- camera + leash ----
     if (this.topDown) {
       if (!this.bossSpawned) {
-        const backY = Math.max(...this.alivePlayers().map(p => p.y), 0);
+        let backY = 0; for (const p of this.alivePlayers()) if (p.y > backY) backY = p.y;
         const target = Phaser.Math.Clamp(backY - H * .72, 0, this.built.len - H);
         this.camMinY = Math.min(this.camMinY, target);
         cam.scrollY += (this.camMinY - cam.scrollY) * .12;
@@ -1429,7 +1526,7 @@ export class GameScene extends Phaser.Scene {
       // LOCK-SCROLL: camera chỉ tiến, không lùi; người chơi bị chặn ở mép trái
       // 2P: màn hình chỉ cuộn khi CẢ HAI cùng tiến (theo người đi sau),
       // người đi trước bị chặn ở mép phải như Super C gốc.
-      const backX = Math.min(...this.alivePlayers().map(p => p.x), lead.x);
+      let backX = lead.x; for (const p of this.alivePlayers()) if (p.x < backX) backX = p.x;
       // solo: camera theo người chơi; online 2 người thật: cả hai cùng tiến
       const focus = this.run.coop ? backX + 180 : lead.x + lead.face * 72;
       const minScroll = (this.viewW() - W) / 2;
@@ -1614,8 +1711,8 @@ export class GameScene extends Phaser.Scene {
         arenaX: this.built.arenaX,
         // trần quân boss chỉ tính quân boss gọi: địch cố định còn sót
         // không được chặn boss gọi thêm quân sau khi người chơi chết
-        minions: this.enemies.filter(e => e.active &&
-          e.spawnSource === 'boss').length,
+        minions: this.enemies.reduce((n, e) =>
+          n + (e.active && e.spawnSource === 'boss' ? 1 : 0), 0),
         shoot: (x, y, ang, speed, grav = 0) =>
           this.enemyFire(x, y, speed, ang, grav, grav > 900),
         spawnMinion: (type, x, y) => this.spawnEnemy(type, x, y, undefined, 'boss'),
@@ -1654,6 +1751,10 @@ export class GameScene extends Phaser.Scene {
         if (Math.floor(time / 50) !== Math.floor((time - delta) / 50))
           this.burst(b.x, b.y, 0xff8a3d, 1);
       }
+      // vệt đạn (tracer) chỉ tier cao, 1 hạt/viên mỗi ~2 khung
+      if (qual.tier === 2 && (this.frameNo & 1) === 0 &&
+          b.getData('kind') !== 'F')
+        this.sparkFx.emitParticleAt(b.x, b.y, 1);
       // quét đoạn đạn bay (chống xuyên mục tiêu khi fps thấp / đạn nhanh)
       const px = (b.getData('px') as number) ?? b.x;
       const py = (b.getData('py') as number) ?? b.y;
@@ -1699,13 +1800,13 @@ export class GameScene extends Phaser.Scene {
           const hw = this.topDown ? 22 : 12;
           const hh = this.topDown ? 22 : p.prone ? 14 : 42;
           if (this.segRect(epx, epy, b.x, b.y, hx, hy, hw, hh)) {
-            b.destroy(); this.hurtPlayer(p, b.x); return true; }
+            b.disableBody(true, true); this.hurtPlayer(p, b.x); return true; }
         }
         const out = this.topDown
           ? b.y < cam.scrollY - 100 || b.y > cam.scrollY + H + 100 || b.x < -60 || b.x > W + 60
           : b.x < this.viewLeft() - 100 || b.x > this.viewRight() + 150 || b.y > H + 60;
         b.setData({ px: b.x, py: b.y });
-        if (out) b.destroy();
+        if (out) b.disableBody(true, true);
         return true;
       });
     }
@@ -1717,6 +1818,8 @@ export class GameScene extends Phaser.Scene {
       const body = pk.body as Phaser.Physics.Arcade.Body;
       if (body.velocity.y > 520) body.setVelocityY(520);
       pk.setScale(1 + Math.sin(time * .008) * .06);
+      if (qual.tier === 2 && Math.floor(time / 420) !== Math.floor((time - delta) / 420))
+        this.sparks(pk.x, pk.y - 8, 0xffe9a8, 2);
       if (time - (pk.getData('born') as number) > 20000 ||
           (!this.topDown && pk.y > H + 90)) pk.disableBody(true, true);
       return true;
@@ -2243,7 +2346,7 @@ export class GameScene extends Phaser.Scene {
     cam.scrollX = s.camX; cam.scrollY = s.camY;
     if (!this.topDown) {
       this.far.tilePositionX = cam.scrollX * .18;
-      if (!qual.low) this.mid.tilePositionX = cam.scrollX * .45;
+      if (qual.tier > 0) this.mid.tilePositionX = cam.scrollX * .45;
     }
     const myInp = inpNow;
     s.players.forEach((sp: any, i: number) => {
@@ -2394,6 +2497,7 @@ export class GameScene extends Phaser.Scene {
         slot.vx = Math.cos(ang) * 920; slot.vy = Math.sin(ang) * 920;
         slot.until = time + 380;
         gp.muzzle.setPosition(mx, my).setRotation(ang).setVisible(true);
+        if (qual.tier > 0) this.shellFx.explode(1, mx - Math.cos(ang) * 16, my - 6);
         this.predMuzzleUntil = time + 60;
       } else if (gp && time < this.predMuzzleUntil) gp.muzzle.setVisible(true);
     }
@@ -2407,6 +2511,17 @@ export class GameScene extends Phaser.Scene {
       arr.forEach((im, i) => im.setVisible(i < n));
       return arr;
     };
+    // v5.9 VFX phía khách: địch biến mất khỏi snapshot gần khung hình
+    // (bị hạ) -> nổ tại chỗ, khách cũng thấy hiệu ứng như host.
+    if (s.state === 'play') {
+      const nowIds = new Set<number>(s.enemies.map((e: any[]) => e[7]));
+      for (const [id, pos] of this.guestPrevE)
+        if (!nowIds.has(id) && Math.abs(pos[0] - (cam.scrollX + W / 2)) < 700 &&
+            Math.abs(pos[1] - (cam.scrollY + H / 2)) < 520)
+          this.explodeAt(pos[0], pos[1] - (this.topDown ? 0 : 26));
+      this.guestPrevE.clear();
+      for (const e of s.enemies) this.guestPrevE.set(e[7], [e[1], e[2]]);
+    }
     pool(this.ghostE, s.enemies.length, 'runner').forEach((im, i) => {
       const e = s.enemies[i]; if (!e) return;
       const etype = ETYPE_LIST[e[0]] ?? 'runner';

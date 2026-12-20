@@ -8,7 +8,8 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Chiến Binh Thép">
-<link rel="apple-touch-icon" href="./assets/icon-192.png">
+<link rel="apple-touch-icon" sizes="192x192" href="./assets/icon-192.png">
+<meta name="format-detection" content="telephone=no">
 <title>CHIẾN BINH THÉP — Game bắn súng đi cảnh</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./assets/icon-192.png">
@@ -25,13 +26,13 @@
   /* nút cảm ứng CHỈ hiện khi đang trong trận (không ở intro/gameover/pause) */
   body.touch.inplay .touchUI{display:block!important}
   body.touch.inplay .tbtn{display:flex!important}
-  #rotateHint{display:none;position:fixed;left:50%;top:6px;transform:translateX(-50%);
+  #rotateHint{display:none;position:fixed;left:50%;top:calc(6px + env(safe-area-inset-top));transform:translateX(-50%);
     color:#ffe9a8;font-size:15px;font-weight:700;white-space:nowrap;z-index:9;
     text-shadow:0 1px 3px #000}
   @media (orientation:portrait) and (pointer:coarse){#rotateHint{display:block}}
   /* Joystick VÒNG TRÒN 360° (người chơi yêu cầu, không phải dấu cộng):
      vành tròn + núm trượt theo ngón quanh tâm, lùi vào trong khỏi mép máy */
-  #dpad{position:fixed;left:calc(48px + env(safe-area-inset-left));
+  #dpad{position:fixed;left:calc(20px + env(safe-area-inset-left));
     bottom:calc(40px + env(safe-area-inset-bottom));
     width:calc(92px*var(--ts,1));height:calc(92px*var(--ts,1));
     touch-action:none;z-index:5;opacity:.55;border-radius:50%;
@@ -102,7 +103,7 @@
     font-weight:800;font-size:15px;padding:11px 10px;border-radius:10px;cursor:pointer;border:0}
   #installGuide a{background:#ffb428;color:#3a2200}
   #installGuide button{background:#1c3d55;color:#eaf6ff}
-  #toast{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);
+  #toast{position:fixed;left:50%;bottom:calc(14px + env(safe-area-inset-bottom));transform:translateX(-50%);
     background:rgba(0,0,0,.75);color:#ffe9a8;padding:7px 16px;border-radius:20px;
     font-size:14px;z-index:9;opacity:0;transition:opacity .3s;pointer-events:none;
     white-space:nowrap}

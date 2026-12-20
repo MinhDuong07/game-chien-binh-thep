@@ -33,7 +33,7 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
     const tex = topDown ? (tdTex[type] ?? 'td_runner')
       : type === 'turret' ? 'turret' : type === 'drone' ? 'drone'
       : type === 'carrier' ? (letter ? 'carrier_' + letter : 'carrier') : type;
-    super(scene, x, y, tex, topDown ? 2 : 0);
+    super(scene, x, y, tex, topDown && ['runner','shooter','sniper'].includes(type) ? 2 : 0); // v5.9: texture đơn td_tank/turret... không có frame 2
     this.type = type; this.letter = letter ?? null; this.topDown = topDown;
     this.hp = ESTATS[type].hp + (hard && ESTATS[type].hp > 1 ? 1 : 0);
     scene.add.existing(this); scene.physics.add.existing(this);

@@ -38,20 +38,21 @@ export function layoutControls() {
     if (size) { el.style.width = size + 'px'; el.style.height = size + 'px'; }
   };
   const dpad = 92 * ts, btn = 54 * ts; // v5.8: hình nhỏ hơn hẳn, vùng chạm ẩn giữ nguyên
-  // safe-area thật (tai thỏ iPhone, thanh bên Samsung) + lùi cụm nút vào
-  // trong ~48px khỏi mép máy: sát mép rất khó bấm trúng (người chơi báo)
+  // v5.9: người chơi muốn cần di chuyển xích ra mép trái cho dễ nhìn map:
+  // mép trái vòng cần cách safe-area ~20px (trước ~66px), vùng chạm ẩn
+  // vẫn rộng ra ngoài nên vẫn bấm trúng dễ.
   const cs = getComputedStyle(document.documentElement);
   const inset = (v: string) => parseFloat(cs.getPropertyValue(v)) || 0;
-  const sal = inset('--sal'), sar = inset('--sar'), sab = inset('--sab');
-  place('dpad', sal + 48 + 64 * ts, h - sab - 40 - 64 * ts, dpad); // tâm giữ nguyên vị trí cũ
+  const sal = inset('--sal'), sar = inset('--sar'), sab = inset('--sab'), sat = inset('--sat');
+  place('dpad', sal + 20 + dpad / 2, h - sab - 40 - 64 * ts, dpad);
   place('btnShoot', w - sar - 48 - btn - 16 * ts, h - sab - 44 - btn / 2, btn); // A xanh dưới
   place('btnJump', w - sar - 48 - btn / 2, h - sab - 44 - btn - 22 * ts, btn);  // B cam trên
   const pause = document.getElementById('btnPause');
   if (pause) { pause.style.left = (ox + w / 2) + 'px';
-    pause.style.top = (oy + 6) + 'px'; }
-  place('btnFull', w - 29, 27);
+    pause.style.top = (oy + 6 + sat) + 'px'; }
+  place('btnFull', w - sar - 29, 27 + sat);
   const hint = document.getElementById('rotateHint');
-  if (hint) hint.style.top = (oy + 6) + 'px';
+  if (hint) hint.style.top = (oy + 6 + sat) + 'px';
 }
 
 export function bindTouch(onFirstTouch: () => void) {

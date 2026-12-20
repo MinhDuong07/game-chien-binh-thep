@@ -37,9 +37,9 @@ function showGuide() {
   const ios = isIOSDevice();
   const body = document.getElementById('installGuideBody');
   if (body) body.innerHTML = ios
-    ? 'Trên <b>iPhone/iPad (Safari)</b>:<br>1. Bấm nút <b>Chia sẻ</b> ⬆ ở thanh dưới<br>' +
+    ? 'Trên <b>iPhone/iPad (Safari)</b>:<br>1. Bấm nút <b>Chia sẻ</b> ⬆ trên thanh trình duyệt<br>' +
       '2. Chọn <b>Thêm vào Màn hình chính</b><br>3. Bấm <b>Thêm</b> — biểu tượng game hiện ' +
-      'trên màn hình, mở là chơi toàn màn hình, không cần mạng.'
+      'trên màn hình, mở là chơi toàn màn hình; đã tải đủ một lần thì chơi được cả khi mất mạng.'
     : 'Trình duyệt này chưa hỗ trợ cài trực tiếp.<br>' +
       'Bạn có thể <b>tải gói game offline (.zip)</b> bên dưới, giải nén rồi mở ' +
       '<b>index.html</b> để chơi không cần mạng.<br>' +

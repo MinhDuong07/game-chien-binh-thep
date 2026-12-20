@@ -46,7 +46,7 @@ export class MenuScene extends Phaser.Scene {
     this.input.once('pointerdown', () => { if (save.settings.music) startMusic(this, 0); });
   }
   update(t: number, delta: number) {
-    qual.update(delta, t);
+    qual.update(delta, t, false); // menu nhẹ: không nâng tier, vào trận mới đo
     if (!qual.low) {   // nền cuộn 2 lớp chỉ ở chất lượng cao
       this.far.tilePositionX += delta * .012;
       this.mid.tilePositionX += delta * .03;
